@@ -1,0 +1,8 @@
+# Private notes and debates. Never commit these.
+private/
+CLAUDE.local.md
+
+__pycache__/
+*.pyc
+.DS_Store
+.claude/settings.local.json
