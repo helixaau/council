@@ -17,6 +17,7 @@ from council_app import FONT, MEMBERS, PAGE, refresh, verdict  # noqa: E402
 # Everything listed here becomes public if the demo is published.
 DEBATES = [
     "cli/council-20261224-001315.md",
+    "app/20261228-001339-5d63.json",
     "app/20261224-002338-52dc.json",
 ]
 REPO_URL = "https://github.com/helixaau/council"  # the "Get the code" link; empty hides it
