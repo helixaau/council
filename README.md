@@ -6,11 +6,13 @@ Council is a Mac app that puts Claude, ChatGPT, Gemini and Hermes around one tab
 question alone, one drafts a decision, and everyone votes. Objections force a rewrite, until they
 agree or run out of rounds.
 
+**[Watch the debate in your browser](https://helixaau.github.io/council/demo/)**
+
 ![Claude and ChatGPT debate whether a hot dog is a sandwich, and split 1 to 1](docs/images/debate.gif)
 
 ## Watch a debate without installing anything
 
-Download this repository and open `demo/index.html` in a browser. It replays real debates in the app's
+The [live demo](https://helixaau.github.io/council/demo/) replays real debates in the app's
 own interface, with no AI tools or accounts. The words are the models' own; the pauses are simulated.
 
 ## Sometimes they change their minds

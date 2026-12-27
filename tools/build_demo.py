@@ -19,7 +19,7 @@ DEBATES = [
     "cli/council-20261224-001315.md",
     "app/20261224-002338-52dc.json",
 ]
-REPO_URL = ""  # set this to show a "Get the code" link
+REPO_URL = "https://github.com/helixaau/council"  # the "Get the code" link; empty hides it
 
 
 def from_cli(text):
