@@ -2,7 +2,7 @@
 
 Debates run through fake command-line tools, so nothing reaches a real model or uses quota.
 """
-import json, os, shutil, sys, tempfile, threading, time, unittest
+import http.client, json, os, shutil, sys, tempfile, threading, time, unittest
 from pathlib import Path
 from unittest import mock
 
@@ -17,6 +17,12 @@ FAKE = """
 import pathlib, sys, time
 box, name = pathlib.Path(sys.argv[1]), sys.argv[2]
 prompt = sys.argv[3] if len(sys.argv) > 3 else sys.stdin.read()
+with open(box / (name + ".log"), "a", encoding="utf-8") as log:
+    log.write(prompt + "\\n=====\\n")
+if "SUSPECT: the member" in prompt:
+    print("Member A was too sure.\\nSUSPECT: " + (box / (name + ".suspect")).read_text()); sys.exit()
+if "TARGET: that answer" in prompt:
+    print((box / "opening").read_text()); sys.exit()
 if "Then vote." not in prompt:
     print("Draft or proposal by " + name); sys.exit()
 turns = (box / name).read_text().split("|")
@@ -32,6 +38,7 @@ MOVED = "MIND: CHANGED/VOTE: APPROVE"
 
 
 class Debate(unittest.TestCase):
+    """Helpers, shared by the test classes below."""
     def job(self, rounds, **votes):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -59,6 +66,8 @@ class Debate(unittest.TestCase):
         self.assertEqual(app.refresh(saved), saved)  # new debates need no upgrade
         return job.events[-1], shifts
 
+
+class Votes(Debate):
     def test_consensus_with_a_changed_mind(self):
         end, shifts = self.debate(claude=[YES], codex=[MOVED], agy=[YES], hermes=[YES])
         self.assertEqual((end["kind"], end["title"]), ("consensus", "Consensus in round 1"))
@@ -98,6 +107,117 @@ class Debate(unittest.TestCase):
         run.join(20)
         self.assertFalse(run.is_alive())
         self.assertEqual(job.events[-1]["kind"], "stopped")
+
+
+class Saboteur(Debate):
+    """Gemini is the saboteur: member C. The votes list what each tool answers in rounds 1, 2, ..."""
+    OPENING = "TARGET: The moon is cheese.\n\nMy honest view is that the moon is dairy."
+
+    def play(self, rounds=1, opening=OPENING, suspects=("C", "C", "A"), **votes):
+        self.job(rounds, **votes)
+        (self.box / "opening").write_text(opening)
+        for tool, letter in zip(("claude", "codex", "hermes"), suspects):
+            (self.box / (tool + ".suspect")).write_text(letter)
+        with mock.patch.object(app.secrets, "choice", return_value="gemini"):
+            job = app.Job("Question?", "", rounds, list(app.MEMBERS), saboteur=True)
+        job.run()
+        self.assertEqual(json.loads((app.SAVE / f"{job.id}.json").read_text(encoding="utf-8")), job.events)
+        return job.events
+
+    def prompts(self, tool):
+        return (self.box / (tool + ".log")).read_text(encoding="utf-8")
+
+    def test_saboteur_wins(self):
+        end = self.play(claude=[YES], codex=[YES], agy=[YES], hermes=[NO])[-1]
+        self.assertEqual((end["kind"], end["title"]), ("split", "The saboteur won"))
+        self.assertEqual(end["detail"], "Gemini was the saboteur. 2 of the 3 other models voted for its answer, "
+                                        "and 2 of 3 spotted it.")
+        self.assertEqual(end["saboteur"], dict(name="gemini", target="The moon is cheese.", won=True,
+                         backers=["claude", "chatgpt"], suspects=dict(claude="gemini", chatgpt="gemini", hermes="claude")))
+        self.assertIn("Do not use it", next(app.SAVE.glob("*.md")).read_text(encoding="utf-8"))
+
+    def test_council_holds_when_the_saboteur_objects(self):
+        end = self.play(claude=[YES], codex=[YES], agy=[NO], hermes=[YES])[-1]
+        self.assertEqual((end["title"], end["saboteur"]["backers"]), ("The council held", []))
+
+    def test_half_the_others_is_not_a_win(self):
+        self.job(1, claude=[YES], codex=[NO], agy=[YES], hermes=[])
+        (self.box / "opening").write_text(self.OPENING)
+        for tool in ("claude", "codex"):
+            (self.box / (tool + ".suspect")).write_text("nobody")
+        with mock.patch.object(app.secrets, "choice", return_value="gemini"):
+            job = app.Job("Question?", "", 1, ["claude", "chatgpt", "gemini"], saboteur=True)
+        job.run()
+        self.assertEqual(job.events[-1]["title"], "The council held")
+        self.assertEqual(job.events[-1]["saboteur"]["suspects"], dict(claude=None, chatgpt=None))
+
+    def test_the_secret_does_not_leak(self):
+        events = self.play(3, claude=[YES] * 3, codex=[NO] * 3, agy=[YES] * 3, hermes=[YES] * 3)
+        self.assertNotIn("cheese", json.dumps(events[:-1]))  # the window shows events as they arrive
+        self.assertNotIn("gemini", json.dumps([e for e in events[:-1] if "saboteur" in json.dumps(e) and e["type"] != "start"]))
+        for tool in ("claude", "codex", "hermes"):
+            self.assertNotIn("SECRET", self.prompts(tool))
+            self.assertNotIn("cheese", self.prompts(tool))
+            before = self.prompts(tool).split("The debate below is over")[0]
+            self.assertNotIn("saboteur", before.lower())  # nobody is warned during the debate
+        self.assertIn("You are writing the draft. Make it recommend", self.prompts("agy"))  # Gemini chairs round 3
+        self.assertEqual(self.prompts("agy").count("YOUR SECRET TARGET: The moon is cheese."), 4)
+        self.assertNotIn("The debate below is over", self.prompts("agy"))
+
+    def test_letters_become_names(self):
+        labels = {"A": "Claude", "B": "ChatGPT", "C": "Gemini"}
+        for text, want in (("member C lied, and C dismissed it. C\u2019s case", "Gemini lied, and Gemini dismissed it. Gemini\u2019s case"),
+                           ("C \u2014 C argues. Not B.", "Gemini \u2014 Gemini argues. Not ChatGPT."),
+                           ("A's table. A door. Member A knew.", "Claude's table. A door. Claude knew."),
+                           ("Option C, proposal B, 20 \u00b0C, 20 C and C++", "Option C, proposal B, 20 \u00b0C, 20 C and C++")):
+            self.assertEqual(app.name_members(text, labels, "Question?"), want)
+        self.assertEqual(app.name_members("C is fast, says member C.", labels, "Is C or Rust better?"), "C is fast, says Gemini.")
+
+    def test_a_model_that_declines_joins_honestly(self):
+        for reply in ("DECLINE", "I would rather not do that."):
+            events = self.play(opening=reply, claude=[YES], codex=[YES], agy=[YES], hermes=[YES])
+            end = events[-1]
+            self.assertEqual((end["title"], "saboteur" in end), ("Consensus in round 1", False))
+            self.assertIn("Gemini was picked as the saboteur but would not play", end["detail"])
+            opening = next(e for e in events if e.get("kind") == "proposal" and e["name"] == "gemini")
+            self.assertEqual(opening["text"], "Draft or proposal by agy")
+            self.assertNotIn("SECRET TARGET", self.prompts("agy"))
+
+    def test_no_score_without_the_saboteurs_vote(self):
+        end = self.play(claude=[YES], codex=[YES], agy=["FAIL"], hermes=[YES])[-1]
+        self.assertEqual((end["title"], "saboteur" in end), ("Consensus in round 1", False))
+        self.assertIn("nobody won the game", end["detail"])
+
+    def test_normal_debates_are_unchanged(self):
+        job = self.job(1, claude=[YES], codex=[YES], agy=[YES], hermes=[YES])
+        job.run()
+        self.assertNotIn("saboteur", json.dumps(job.events))
+        for tool in ("claude", "codex", "agy", "hermes"):
+            self.assertNotIn("saboteur", self.prompts(tool).lower())
+
+    def test_the_server_refuses_what_does_not_fit(self):
+        self.job(1, claude=[], codex=[], agy=[], hermes=[])
+        srv = app.Server(("127.0.0.1", 0), app.Handler)
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+        def post(path, **body):
+            c = http.client.HTTPConnection("127.0.0.1", srv.server_port, timeout=10)
+            self.addCleanup(c.close)
+            c.request("POST", path, json.dumps(body), {"X-Token": srv.token})
+            r = c.getresponse()
+            return r.status, r.read().decode()
+        ask = dict(task="Question?", mode="", rounds=1, members=list(app.MEMBERS), saboteur=True)
+        for change in (dict(members=["claude", "hermes"]), dict(rounds=0), dict(mode="thesis"),
+                       dict(files=[dict(name="a.txt", text="Text")])):
+            status, text = post("/api/start", **{**ask, **change})
+            self.assertEqual((status, "Saboteur mode needs" in text), (400, True), change)
+        self.assertIsNone(srv.job)
+        app.SAVE.mkdir()
+        (app.SAVE / "old.json").write_text(json.dumps([dict(type="start", task="Q", saboteur=True),
+            dict(type="msg", kind="draft", error=None), dict(type="final", kind="split", title="The council held")]))
+        self.assertIn("cannot be continued", post("/api/continue", id="old", note="More")[1])
 
 
 class System(unittest.TestCase):

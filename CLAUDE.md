@@ -1,7 +1,7 @@
 # Council
 
 An app (Mac window; browser on Windows and Linux) in which several AI models debate a question: each proposes independently, a rotating
-chair drafts a decision, everyone votes, and objections feed the next draft. Version 2.3 (build 6).
+chair drafts a decision, everyone votes, and objections feed the next draft. Version 2.4 (build 7).
 
 ## Layout
 - `council_app.py`: the whole app in one file. Edit this.
@@ -38,6 +38,10 @@ Standard library only, plus `xcrun swiftc` for the window.
 - `mind_shift` marks votes: `changed` (differs from its original position), `won` or `lost` (vote flipped between rounds).
   Models state the first on a `MIND:` line. Do not loosen the fallback for old debates: models also write
   "I changed my mind" about side points while still objecting.
+- Saboteur mode (`Job.saboteur`, `decide`): one random member gets the `SABOTEUR_*` prompts and picks a `TARGET:`.
+  Who it is and its target must not appear in the events before `final`, because the window shows events as they
+  arrive. Tests check this. After the last vote the others answer `ACCUSE` (messages of kind `accuse`).
+  A win means more than half of the other voters approved a draft that the saboteur approved too.
 - `refresh` upgrades debates saved before 2.2 as they are read. It never rewrites the files.
 - `check_quotes` flags quotes in a decision that do not appear in the attached files.
 

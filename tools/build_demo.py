@@ -130,7 +130,7 @@ view=function(){appView();const live=!!job;main.classList.toggle("home",!live);$
  const ph=ev.filter(e=>e.type==="phase").pop();if(!fin()&&ph?.phase==="vote"&&!ph.critic)$("stage").textContent=`Round ${ph.round}: everyone is voting`;
  const done=at>=script.length,m=ev.filter(e=>e.type==="msg").pop(),box=$("say");box.hidden=done;
  box.className=m&&m.kind==="vote"?(m.approve?"approve":"object"):"";
- box.innerHTML=m&&!m.error?`<b>${esc(label(m.name))}${m.kind==="vote"?({changed:" changed its mind",won:" is won over",lost:" withdraws its approval"}[m.shift]||(m.approve?" approves":" objects")):m.kind==="draft"?" drafts a decision":""}</b>${esc(m.shift?why(m.text):gist(m.text,m.kind==='proposal'))}`:"";
+ box.innerHTML=m&&!m.error?`<b>${esc(label(m.name))}${m.kind==="vote"?({changed:" changed its mind",won:" is won over",lost:" withdraws its approval"}[m.shift]||(m.approve?" approves":" objects")):m.kind==="draft"?" drafts a decision":m.kind==="accuse"?(m.suspect?" suspects "+esc(label(m.suspect)):" names nobody"):""}</b>${esc(m.shift?why(m.text):gist(m.text,m.kind==='proposal'))}`:"";
  $("track").firstChild.style.width=100*at/script.length+"%";$("play").textContent=done?"Replay":playing?"Pause":"Play";$("skip").hidden=$("speed").hidden=done};
 function step(){clearTimeout(tick);if(!playing)return;
  do ev.push(script[at++]);while(at<script.length&&!pause(script[at]));

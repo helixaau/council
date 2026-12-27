@@ -45,6 +45,17 @@ A few rules keep it honest:
 You can attach PDF, Word and text files, pick 1 to 3 rounds or a quick two-model debate, and add a new
 fact to continue a finished one.
 
+## Saboteur mode
+
+Tick **Saboteur** and one model, picked at random, secretly argues for an answer it believes is wrong. The others
+are not warned. After the last vote, each of them names a suspect. Then Council shows who it was, whether it won, and who spotted it.
+
+- The saboteur wins if more than half of the other models vote for its answer.
+- It works best with questions that have a right answer. The saboteur picks a target that *it* believes is wrong, and
+  its own vote tells Council whether the draft recommends that target. Models can be mistaken about both.
+- It needs at least three models and one full round. It does not work with attached files or in Thesis mode.
+- A model may decline the role. Council tells you if that happens, and the debate is a normal one.
+
 ## Install
 
 Council runs on **Mac, Windows and Linux**. On a Mac it is a normal app with its own window. On Windows and
