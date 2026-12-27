@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Council: a Mac app where several AI models debate a question until they agree.
+"""Council: an app where several AI models debate a question until they agree.
 
-  python3 council_app.py             install Council.app in ~/Applications and open it
+  python3 council_app.py             Mac: install Council.app in ~/Applications and open it
+                                     Windows and Linux: open Council in your browser
   python3 council_app.py --browser   use it in a browser without installing
 
 It runs the command-line tools you are signed in to. Debates are saved in ~/Council.
 """
-import base64, io, json, os, plistlib, re, secrets, shutil, signal, subprocess, sys, tempfile, threading, time, zipfile
+import base64, io, json, os, plistlib, re, secrets, shutil, signal, subprocess, sys, tempfile, threading, time, webbrowser, zipfile
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -21,6 +22,8 @@ MEMBERS = {
     "hermes":  ("Hermes",  ["hermes", "-z", "{p}"], "hermes model"),
 }
 TIMEOUT = 600
+WINDOWS = os.name == "nt"
+WINDOWS_ARGS = 32_000  # Windows allows about this many characters in one command
 FILE_CHARS = 60_000      # up to here, every model reads the files in full with each message
 PART_CHARS = 45_000      # above that, the project is split into parts and the debate runs on reading notes
 PROJECT_CHARS = 600_000  # about 90,000 words
@@ -258,6 +261,11 @@ def pdf_text(data):
 
 def find_path():
     """Apps opened from Finder get a bare PATH, so ask the login shell for the real one."""
+    if WINDOWS:  # programs there inherit the full PATH; add where the tools install themselves
+        extra = [Path.home() / ".local/bin"]
+        extra += [Path(os.environ[v], d) for v, d in (("APPDATA", "npm"), ("LOCALAPPDATA", "agy/bin")) if os.environ.get(v)]
+        ENV["PATH"] = os.pathsep.join([os.environ.get("PATH", "")] + [str(p) for p in extra])
+        return
     extra = [str(Path.home() / ".local/bin"), "/opt/homebrew/bin", "/usr/local/bin"]
     found = ""
     try:
@@ -325,6 +333,11 @@ class Job:
         exe = shutil.which(cmd[0], path=ENV.get("PATH"))
         if not exe:
             return "", f"{cmd[0]} is not installed"
+        if WINDOWS and as_arg:
+            if exe.lower().endswith((".cmd", ".bat")):  # these would run parts of the question as commands
+                return "", f"{cmd[0]} is a script here, and Windows cannot pass a question to it safely"
+            if len(subprocess.list2cmdline(cmd)) > WINDOWS_ARGS:
+                return "", f"the text is too long to send to {cmd[0]} on Windows. Use shorter files, or leave this model out"
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) if sys.version_info >= (3, 10) \
                 else tempfile.TemporaryDirectory() as empty:  # keeps your files out of the working folder
             try:
@@ -630,6 +643,9 @@ def refresh(events):
 
 
 def kill(p):
+    if WINDOWS:  # /T also ends the programs it started
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True)
+        return
     try:
         os.killpg(p.pid, signal.SIGKILL)
     except (ProcessLookupError, PermissionError):
@@ -771,7 +787,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply({"results": [{"name": n, "error": e, "fix": MEMBERS[n][2]} for n, e in res]})
         if self.path == "/api/reveal":
             SAVE.mkdir(exist_ok=True)
-            subprocess.Popen(["open" if sys.platform == "darwin" else "true", str(SAVE)])
+            if WINDOWS:
+                os.startfile(SAVE)
+            elif shutil.which("open" if sys.platform == "darwin" else "xdg-open"):
+                subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(SAVE)])
             return self.reply({"ok": True})
         self.reply({"error": "Not found"}, 404)
 
@@ -784,8 +803,8 @@ def serve(browser):
     print(url, flush=True)
     try:
         if browser:
-            if sys.platform == "darwin":
-                subprocess.run(["open", url])
+            print("Council is open in your browser. To quit, press Ctrl+C here.", flush=True)
+            webbrowser.open(url)
             while srv.running() or time.time() - srv.last_seen < 1800:  # quits 30 minutes after last use
                 time.sleep(5)
         else:
@@ -799,8 +818,6 @@ def serve(browser):
 
 
 def install():
-    if sys.platform != "darwin":
-        sys.exit("The app needs a Mac. Use --browser here.")
     app = Path.home() / "Applications" / "Council.app"
     with tempfile.TemporaryDirectory() as tmp:
         new = Path(tmp) / "Council.app"
@@ -812,7 +829,7 @@ def install():
         with open(new / "Contents/Info.plist", "wb") as f:
             plistlib.dump({"CFBundleName": "Council", "CFBundleDisplayName": "Council",
                            "CFBundleIdentifier": "local.council.app", "CFBundleExecutable": "Council",
-                           "CFBundlePackageType": "APPL", "CFBundleShortVersionString": "2.2", "CFBundleVersion": "5",
+                           "CFBundlePackageType": "APPL", "CFBundleShortVersionString": "2.3", "CFBundleVersion": "6",
                            "CFBundleIconFile": "Council", "NSHighResolutionCapable": True,
                            "LSMinimumSystemVersion": "11.0", "CouncilPython": sys.executable,
                            "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True}}, f)
@@ -3117,7 +3134,9 @@ $("list").onclick=async e=>{const b=e.target.closest(".past");if(!b)return;const
 '''
 
 if __name__ == "__main__":
-    if "--serve" in sys.argv or "--browser" in sys.argv:
-        serve("--browser" in sys.argv)
+    if "--serve" in sys.argv:
+        serve(False)
+    elif "--browser" in sys.argv or sys.platform != "darwin":
+        serve(True)
     else:
         install()

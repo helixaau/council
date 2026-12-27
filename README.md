@@ -2,7 +2,7 @@
 
 **I asked two AIs whether a hot dog is a sandwich. Then I made them vote.**
 
-Council is a Mac app that puts Claude, ChatGPT, Gemini and Hermes around one table. Each answers your
+Council is an app for Mac, Windows and Linux that puts Claude, ChatGPT, Gemini and Hermes around one table. Each answers your
 question alone, one drafts a decision, and everyone votes. Objections force a rewrite, until they
 agree or run out of rounds.
 
@@ -47,38 +47,69 @@ fact to continue a finished one.
 
 ## Install
 
-You need a Mac with Python 3.9 or later, and at least two of these command-line tools, installed and signed in:
+Council runs on **Mac, Windows and Linux**. On a Mac it is a normal app with its own window. On Windows and
+Linux it opens in your browser.
+
+### 1. Set up at least two AI tools
+
+Install each one, then run its command once and sign in. All of them support Mac, Windows and Linux.
 
 | Seat | Command | Tool |
 |---|---|---|
-| Claude | `claude` | [Claude Code](https://code.claude.com/docs) |
+| Claude | `claude` | [Claude Code](https://code.claude.com/docs/en/setup) |
 | ChatGPT | `codex` | [Codex CLI](https://github.com/openai/codex) |
-| Gemini | `agy` | [Antigravity](https://antigravity.google) |
+| Gemini | `agy` | [Antigravity CLI](https://antigravity.google/docs/getting-started?tab=cli) |
 | Hermes | `hermes` | [Hermes Agent](https://github.com/NousResearch/hermes-agent), using whichever model you set in it |
 
-Then, in this folder:
+### 2. Download Council
+
+On this page, choose **Code → Download ZIP** and unzip it. There are no Python packages to install and no API
+keys to enter.
+
+### 3. Start it
+
+**Windows**
+
+1. Install [Python](https://www.python.org/downloads/windows/) 3.10 or later, if you don't have it.
+2. Open the unzipped folder in File Explorer, type `powershell` in the address bar and press Enter.
+3. Run:
+
+```powershell
+py council_app.py
+```
+
+Council opens in your browser. Keep the PowerShell window open while you use it, and press Ctrl+C there to quit.
+
+**Mac**
+
+In Terminal, go to the unzipped folder and run:
 
 ```bash
 python3 council_app.py
 ```
 
-This builds `Council.app`, puts it in the Applications folder inside your home folder, and opens it. The
-app window needs Apple's command line tools (`xcode-select --install`). Without them, Council opens in
-your browser instead.
+This builds `Council.app`, puts it in the Applications folder inside your home folder, and opens it. It needs
+Python 3.9 or later. The app window needs Apple's command line tools (`xcode-select --install`); without them,
+Council opens in your browser instead. To skip installing, add `--browser` to the command.
 
-To try it without installing:
+**Linux**
 
 ```bash
-python3 council_app.py --browser
+python3 council_app.py
 ```
 
-There are no Python packages to install and no API keys to enter.
+### Differences on Windows and Linux
+
+- **Long files on Windows:** Gemini and Hermes can take about 30,000 characters at a time there, including the question
+  and the other models' replies. For longer files, seat Claude and ChatGPT.
+- **PDFs:** Council reads them by itself on a Mac. Elsewhere it needs `pdftotext`, which is part of
+  [Poppler](https://poppler.freedesktop.org). Word and text files work everywhere.
 
 ## Good to know
 
 - **It uses your plan limits.** Four models over two rounds take up to 14 messages. The app shows the count before you start.
 - **Your question goes to every model you seat**, along with any attached files. Leave out personal data, and check each provider's terms.
-- **Debates are saved on your Mac**, in the `Council` folder inside your home folder.
+- **Debates are saved on your computer**, in the `Council` folder inside your home folder.
 - **Models are told not to use tools**, and each runs in an empty temporary folder. Only the Codex command also runs
   in a read-only sandbox, so for the others this is an instruction and not a guarantee.
 - **Agreement is not proof.** Models can share the same mistake. They also cannot look things up, so questions about
@@ -97,6 +128,8 @@ There are no Python packages to install and no API keys to enter.
 ```bash
 python3 -m unittest discover tests
 ```
+
+On Windows, use `py` instead of `python3`. GitHub runs the tests on Mac, Windows and Linux after every upload.
 
 To change a model's command or add a seat, edit the `MEMBERS` table at the top of `council_app.py`. The
 table layout has room for four.

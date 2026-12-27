@@ -1,7 +1,7 @@
 # Council
 
-A Mac app in which several AI models debate a question: each proposes independently, a rotating
-chair drafts a decision, everyone votes, and objections feed the next draft. Version 2.2 (build 5).
+An app (Mac window; browser on Windows and Linux) in which several AI models debate a question: each proposes independently, a rotating
+chair drafts a decision, everyone votes, and objections feed the next draft. Version 2.3 (build 6).
 
 ## Layout
 - `council_app.py`: the whole app in one file. Edit this.
@@ -16,7 +16,7 @@ chair drafts a decision, everyone votes, and objections feed the next draft. Ver
 
 ## Commands
 - Browser mode, without installing: `python3 council_app.py --browser`
-- Build and install: `python3 council_app.py`. This REPLACES `~/Applications/Council.app` and opens it.
+- Build and install on a Mac: `python3 council_app.py`. This REPLACES `~/Applications/Council.app` and opens it.
 - Rebuild the demo: `python3 tools/build_demo.py`. Do this after changing `PAGE`. It stops if a piece it patches has changed.
 - Syntax check: `python3 -m py_compile council_app.py`
 
@@ -49,6 +49,9 @@ Standard library only, plus `xcrun swiftc` for the window.
 - Debates save to `~/Council`. That is live app data, separate from this project; do not move it.
 
 ## Gotchas
+- Windows: `agy` and `hermes` get the prompt as an argument, which Windows caps (`WINDOWS_ARGS`). `Job.ask` refuses
+  `.cmd`/`.bat` tools for these, because Windows would run parts of the question as commands. Keep that check.
+- `.github/workflows/tests.yml` is the only test on real Windows. Keep the tests free of shell scripts and Mac paths.
 - The demo contains the full text of every debate in `DEBATES`. Check a debate for private content before adding it.
   Debates with attached files are refused.
 - `council_app.py` has very long base64 lines. Search with `grep -n` and read line ranges.

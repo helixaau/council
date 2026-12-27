@@ -2,22 +2,27 @@
 
 Debates run through fake command-line tools, so nothing reaches a real model or uses quota.
 """
-import json, os, sys, tempfile, unittest
+import json, os, shutil, sys, tempfile, threading, time, unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 import council_app as app
 
-FAKE = """#!{python}
-import os, sys, pathlib
-name = pathlib.Path(sys.argv[0]).name
-prompt = sys.argv[-1] if name in ("agy", "hermes") else sys.stdin.read()
+REAL_MEMBERS = app.MEMBERS
+
+# Stands in for every model tool: fake.py <folder with its answers> <tool> [prompt]
+FAKE = """
+import pathlib, sys, time
+box, name = pathlib.Path(sys.argv[1]), sys.argv[2]
+prompt = sys.argv[3] if len(sys.argv) > 3 else sys.stdin.read()
 if "Then vote." not in prompt:
     print("Draft or proposal by " + name); sys.exit()
-box = pathlib.Path({box!r}) / name
-turns = box.read_text().split("|")
-box.write_text("|".join(turns[1:]))
+turns = (box / name).read_text().split("|")
+(box / name).write_text("|".join(turns[1:]))
+if turns[0] == "HANG":
+    (box / "hanging").touch(); time.sleep(60)
 if turns[0] == "FAIL":
     sys.exit(1)
 print("Strongest argument against: none.\\n\\nMy closing reason.\\n\\n" + turns[0].replace("/", "\\n"))
@@ -27,20 +32,26 @@ MOVED = "MIND: CHANGED/VOTE: APPROVE"
 
 
 class Debate(unittest.TestCase):
-    def debate(self, rounds=1, **votes):
-        """votes: what each tool answers in rounds 1, 2, ..."""
+    def job(self, rounds, **votes):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        bin_, box = Path(tmp.name, "bin"), Path(tmp.name, "box")
-        bin_.mkdir(), box.mkdir()
-        for tool, turns in votes.items():
-            (bin_ / tool).write_text(FAKE.format(python=sys.executable, box=str(box)))
-            (bin_ / tool).chmod(0o755)
-            (box / tool).write_text("|".join(turns))
-        old = app.ENV.get("PATH"), app.SAVE
-        self.addCleanup(lambda: (app.ENV.__setitem__("PATH", old[0]), setattr(app, "SAVE", old[1])))
-        app.ENV["PATH"], app.SAVE = str(bin_), Path(tmp.name, "saved")
-        job = app.Job("Question?", "", rounds, list(app.MEMBERS))
+        self.box = Path(tmp.name, "box")
+        self.box.mkdir()
+        fake = Path(tmp.name, "fake.py")
+        fake.write_text(FAKE)
+        members = {}
+        for n, (label, cmd, fix) in REAL_MEMBERS.items():  # keep how each tool gets its prompt
+            (self.box / cmd[0]).write_text("|".join(votes[cmd[0]]))
+            members[n] = (label, [sys.executable, str(fake), str(self.box), cmd[0]] + ["{p}"] * ("{p}" in cmd), fix)
+        for name, value in (("MEMBERS", members), ("SAVE", Path(tmp.name, "saved"))):
+            patch = mock.patch.object(app, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        return app.Job("Question?", "", rounds, list(members))
+
+    def debate(self, rounds=1, **votes):
+        """votes: what each tool answers in rounds 1, 2, ..."""
+        job = self.job(rounds, **votes)
         job.run()
         shifts = [(e["name"], e["round"], e["shift"]) for e in job.events if e.get("shift")]
         saved = json.loads(next(app.SAVE.glob("*.json")).read_text())
@@ -75,6 +86,37 @@ class Debate(unittest.TestCase):
         end, shifts = self.debate(2, claude=[YES, NO], codex=[MOVED, MOVED], agy=[NO, YES], hermes=[YES, YES])
         self.assertEqual(sorted(shifts), [("chatgpt", 1, "changed"), ("claude", 2, "lost"), ("gemini", 2, "won")])
         self.assertEqual(end["title"], "3 of 4 agree")
+
+    def test_stop_ends_a_running_model(self):
+        job = self.job(1, claude=["HANG"], codex=[YES], agy=[YES], hermes=[YES])
+        run = threading.Thread(target=job.run)
+        run.start()
+        until = time.time() + 30
+        while not (self.box / "hanging").exists() and time.time() < until:
+            time.sleep(0.1)
+        job.stop()
+        run.join(20)
+        self.assertFalse(run.is_alive())
+        self.assertEqual(job.events[-1]["kind"], "stopped")
+
+
+class System(unittest.TestCase):
+    def test_programs_can_still_be_found(self):
+        with mock.patch.dict(app.ENV):
+            app.find_path()
+            found = app.ENV["PATH"].split(os.pathsep)
+            for folder in filter(None, os.environ["PATH"].split(os.pathsep)):
+                self.assertIn(folder, found)
+            self.assertTrue(shutil.which("git", path=app.ENV["PATH"]))
+
+    def test_windows_limits(self):
+        members = {"gemini": ("Gemini", ["agy", "-p", "{p}"], "agy")}
+        with mock.patch.object(app, "WINDOWS", True), mock.patch.object(app, "MEMBERS", members):
+            job = app.Job("Question?", "", 1, ["gemini"])
+            with mock.patch.object(app.shutil, "which", return_value="agy.cmd"):
+                self.assertIn("safely", job.ask("gemini", "Hi")[1])
+            with mock.patch.object(app.shutil, "which", return_value="agy.exe"):
+                self.assertIn("too long", job.ask("gemini", "x" * 40_000)[1])
 
 
 def old_debate(*votes, rounds=2):
