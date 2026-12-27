@@ -17,9 +17,12 @@ from council_app import FONT, MEMBERS, PAGE, refresh, verdict  # noqa: E402
 # Everything listed here becomes public if the demo is published.
 DEBATES = [
     "cli/council-20261224-001315.md",
+    "app/20261228-003412-29fb.json",
     "app/20261228-001339-5d63.json",
     "app/20261224-002338-52dc.json",
 ]
+# Short names for the lists, for debates whose question is long. The player shows the question in full.
+TITLES = {"20261228-003412-29fb": "Three doors, one car, one liar. Should you switch?"}
 REPO_URL = "https://github.com/helixaau/council"  # the "Get the code" link; empty hides it
 
 
@@ -78,14 +81,15 @@ def load(rel):
     events = json.loads(text) if path.suffix == ".json" else from_cli(text)
     if events[0].get("files"):
         raise SystemExit(f"{rel} has attached files. Their full text would be public, so it is refused.")
-    return {"id": path.stem, "events": refresh(events)}
+    return {"id": path.stem, "title": TITLES.get(path.stem, events[0]["task"]), "events": refresh(events)}
 
 
 CSS = """
-#compose,#running,#more,#again,#test,#folder,#hint{display:none!important}
+#compose,#running,#more,#again,#test,#folder,.home #hint{display:none!important}
 .home .table,.live .seat:not(.in),aside~main>.wrap>.fine{display:none}
 #home h1{font-size:44px;line-height:1.04;font-weight:700;letter-spacing:-.03em;max-width:16ch}
 #home>p{color:var(--mute);font-size:17px;margin:16px 0 30px;max-width:54ch}
+#ask{-webkit-line-clamp:none}#ask.long{font-size:17px;line-height:1.4;font-weight:600;letter-spacing:-.01em;text-wrap:pretty}
 .card{display:grid;grid-template-columns:1fr auto;gap:4px 20px;align-items:center;width:100%;text-align:left;border-top:1px solid var(--line);padding:18px 4px}
 .card:last-of-type{border-bottom:1px solid var(--line)}
 .card b{font-size:20px;font-weight:700;letter-spacing:-.02em;line-height:1.25}
@@ -117,8 +121,8 @@ PLAYER = """<div id="player" hidden><div id="say" aria-live="off"></div><div id=
 NOTE = """<p class="fine">Real debates, replayed. The words are the models&rsquo; own. The pauses are simulated.__LINK__</p>"""
 
 API = """const DEMO=__DATA__;
-const about=d=>`${d.events[0].members.length} models`;
-const api=async p=>{if(p==="/api/history")return{items:DEMO.map(d=>({id:d.id,task:d.events[0].task,result:about(d)}))};throw Error("Not part of the demo")};"""
+const about=d=>`${d.events[0].members.length} models${d.events[0].saboteur?", one secret saboteur":""}`;
+const api=async p=>{if(p==="/api/history")return{items:DEMO.map(d=>({id:d.id,task:d.title,result:about(d)}))};throw Error("Not part of the demo")};"""
 
 # Runs after the app's own script, and drives its view() from the saved events.
 PLAY = """
@@ -126,7 +130,7 @@ M=__MEMBERS__;on=new Set(M.map(m=>m.id));busy=testing=true;ready=()=>{};
 let script=[],at=0,playing=false,fast=1,tick=null;
 const main=document.querySelector("main"),appView=view;
 const pause=e=>e.type==="msg"?({proposal:1900,draft:2800,vote:1900}[e.kind]||1500):e.type==="phase"?700:e.type==="final"?1300:0;
-view=function(){appView();const live=!!job;main.classList.toggle("home",!live);$("home").hidden=live;$("player").hidden=!live;if(!live)return;
+view=function(){appView();const live=!!job;main.classList.toggle("home",!live);$("home").hidden=live;$("player").hidden=!live;if(!live)return;$("ask").classList.toggle("long",$("ask").textContent.length>160);
  const ph=ev.filter(e=>e.type==="phase").pop();if(!fin()&&ph?.phase==="vote"&&!ph.critic)$("stage").textContent=`Round ${ph.round}: everyone is voting`;
  const done=at>=script.length,m=ev.filter(e=>e.type==="msg").pop(),box=$("say");box.hidden=done;
  box.className=m&&m.kind==="vote"?(m.approve?"approve":"object"):"";
@@ -143,7 +147,7 @@ $("speed").onclick=()=>{fast=fast===1?2:fast===2?4:1;$("speed").textContent=fast
 $("skip").onclick=()=>{clearTimeout(tick);ev=script.slice();at=script.length;playing=false;view()};
 $("all").onclick=$("new").onclick=home;
 $("list").onclick=$("cards").onclick=e=>{const b=e.target.closest("[data-id]");if(b)start(b.dataset.id)};
-$("cards").innerHTML=DEMO.map(d=>`<button class="card" data-id="${d.id}"><b>${esc(d.events[0].task)}</b><span>${about(d)}</span><i>Watch</i></button>`).join("");
+$("cards").innerHTML=DEMO.map(d=>`<button class="card" data-id="${d.id}"><b>${esc(d.title)}</b><span>${about(d)}</span><i>Watch</i></button>`).join("");
 addEventListener("hashchange",()=>start(location.hash.slice(1)));
 location.hash?start(location.hash.slice(1)):home();
 </script>"""
