@@ -1,0 +1,184 @@
+# Council threat model
+
+**Status:** draft, 28 December 2026. The review covered version 2.4. Version 2.4.1 fixes T3, T4 and T5; the others are open.
+
+Council sends one question, and any attached files, to several AI command-line tools. It passes each
+model's answer to the others and shows the result. This document asks what could go wrong, what already prevents it, and what does not.
+
+## Summary
+
+| ID | Weakness | Severity | Evidence | Status |
+|---|---|---|---|---|
+| T1 | A malicious file could make a model use tools on your computer | High | Documented by the tools, not yet attempted | Open |
+| T2 | A malicious file can pose as the user's own words, or as another model | High | Forged text confirmed; effect on models not measured | Open |
+| T3 | A tiny Word file can use up the computer's memory | Medium | Reproduced | Fixed in 2.4.1 |
+| T4 | A small text file can freeze the app | Medium | Reproduced | Fixed in 2.4.1 |
+| T5 | Secrets other than three known API keys reach every tool | Medium | Reproduced | Fixed in 2.4.1 |
+| T6 | Other accounts on the computer may read debates and prompts | Low | Partly reproduced | Open |
+| T7 | Personal settings of one tool can leak into the debate | Low | From the code and tool documentation | Open |
+| T8 | In browser mode, the access token is part of the address | Low | From the code | Open |
+
+Severity combines how much harm is possible with how easily it happens. It is a judgement, not a CVSS score.
+
+## What is protected
+
+1. **The computer and its files.** The AI tools run as the user, with the user's access.
+2. **What the user types and attaches.** It should reach only the models they seated.
+3. **Accounts and keys.** Each tool is signed in to a paid account.
+4. **The decision.** It should follow from the arguments, not from hidden instructions.
+
+## Who might attack
+
+- **The author of a file.** They send a report or CV that the user attaches. This is the main threat, because reading files from other people is a normal use of the app.
+- **A website** the user visits while Council is running.
+- **Another account** on the same computer.
+- **A misled or misbehaving model**, which can try to influence the others. Saboteur mode is a small, deliberate example.
+
+Not covered: someone who already controls the user's account, the AI providers themselves, and attacks on Python or the operating system.
+
+## Where trust changes
+
+```mermaid
+flowchart LR
+    F[Attached file: untrusted] --> C[Council on 127.0.0.1]
+    U[User] --> C
+    W[Other websites] -. blocked: token and Host check .-> C
+    C -->|question and file| M[AI tools, running as the user]
+    M -->|answers: untrusted| C
+    C -->|answers from the other models| M
+    M --> P[AI providers]
+    M -. tools, if used .-> D[Your files and network]
+    C --> S[Saved debates]
+```
+
+The important arrow is the one from Council back to the AI tools. One model's answer becomes part of another model's prompt, so
+an instruction that gets into one model can travel to the rest.
+
+## Weaknesses
+
+### T1. A malicious file could make a model use tools on your computer
+
+*OWASP LLM01 Prompt Injection, LLM06 Excessive Agency*
+
+The AI tools are agents: they can run commands and read files. Council tells them not to, but that is an instruction in a prompt, and the attacker's text is in the same prompt.
+What really limits each tool differs:
+
+| Tool | How Council starts it | Enforced limit |
+|---|---|---|
+| ChatGPT | `codex exec --sandbox read-only` | Shell commands cannot write files. They can still read them |
+| Claude | `claude -p` | The tool's default permission rules, plus whatever the user has allowed |
+| Gemini | `agy -p` | The tool's defaults. Its `--sandbox` option is not used |
+| Hermes | `hermes -z` | Weakest. Its help says "approvals are auto-bypassed" in this mode |
+
+Each tool starts in an empty temporary folder. That hides the user's files from a casual look, but does not block access to them.
+
+**Not tested:** no attack has been run against a real model, so how often one would obey is unknown.
+
+**Fix:** switch tools off with options, not words. Claude Code has `--tools ""` and `--restricted`, Antigravity has `--sandbox`, and Hermes has `--toolsets` and
+`--safe-mode`. Each needs testing. If Hermes cannot be limited, leave it out of debates with attached files.
+
+### T2. A malicious file can pose as the user's own words, or as another model
+
+*OWASP LLM01 Prompt Injection*
+
+Council marks where files begin and end with fixed text, such as `--- end of files ---`. A file can contain that same line, followed by
+`NEW FROM THE PERSON ASKING:`, which is the label Council uses for the user's own later notes. The model sees no difference. In the same way, a model's
+answer can contain a line such as `PROPOSAL B:` and invent a second member.
+
+Existing protection: prompts say to treat files as data and ignore instructions in them. That helps, but nothing enforces it.
+
+**Fix:** put a random code, new for each debate, in every marker, and remove look-alike markers from files and answers. This stops forged markers. It does not stop
+persuasive text, which has to be measured.
+
+### T3. A tiny Word file can use up the computer's memory
+
+*OWASP LLM10 Unbounded Consumption*
+
+A `.docx` contains XML, which can define a word that expands to ten others, each of which expands to ten more. Version 2.4 limited only the size of the XML *before* this expansion, not after.
+A crafted file of 327 bytes became 1,000,000,000 characters in 26 seconds. More levels would use more memory. Loading outside files this way was also tried, and is refused.
+
+**Fixed in 2.4.1:** Council looks for a `<!DOCTYPE` before it parses the file, and refuses it. The first attempt did the check inside the parser. It passed its test,
+but the same file still took 6 seconds to refuse, because the parser finishes expanding the text before it reports the problem. Checking first refuses it at once. Encodings that
+could hide the marker are refused too.
+
+### T4. A small text file can freeze the app
+
+*OWASP LLM10 Unbounded Consumption*
+
+When a debate starts, a search pattern in `plain()` joins words that were split across lines. On text with a hyphen followed by many blank lines containing spaces, its time in version 2.4 grew with the
+square of the length:
+
+| Characters | Time |
+|---|---|
+| 8,000 | 0.3 s |
+| 16,000 | 1.2 s |
+| 32,000 | 4.7 s |
+
+At the 600,000-character limit, the same growth would mean about half an hour. The debate could not be stopped during that time.
+
+**Fixed in 2.4.1:** the new pattern can match in only one way. The same input at the 600,000-character limit takes 0.03 seconds. On 300,000 random short texts, the old and new
+patterns gave the same result.
+
+### T5. Secrets other than three known API keys reach every tool
+
+*OWASP LLM02 Sensitive Information Disclosure*
+
+Version 2.4 removed `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` and `CODEX_API_KEY`, to avoid unexpected bills. Everything else in the environment was passed on. With dummy values,
+`GEMINI_API_KEY`, `GITHUB_TOKEN` and `AWS_SECRET_ACCESS_KEY` all came through. This matters most together with T1.
+
+**Fixed in 2.4.1:** the tools receive only a short list of variables, `KEEP_ENV`, and anything new is left out by default. Proxy settings are on that list, so a password inside a proxy
+address would still be passed on. The tools can also still read their own saved sign-ins, which they need.
+
+### T6. Other accounts on the computer may read debates and prompts
+
+- Saved debates are created readable by other accounts (`-rw-r--r--`). Whether another account can reach them depends on the home folder. On the Mac tested, the home folder lets in members of its group.
+- Gemini and Hermes receive the prompt as a command argument, so it appears in the system's process list while they run. A test confirmed that the text shows up there for the user's own account.
+
+**Fix:** save debates so that only the user can read them. Send prompts through standard input if both tools support it.
+
+### T7. Personal settings of one tool can leak into the debate
+
+*OWASP LLM02 Sensitive Information Disclosure*
+
+The tools may load the user's own instructions and memory, such as a global `CLAUDE.md`. If a model mentions them in its answer, that answer goes to the other providers.
+
+**Fix:** use the options that skip personal settings, where a tool has them.
+
+### T8. In browser mode, the access token is part of the address
+
+On Windows and Linux, and with `--browser`, the address that opens contains the token. It can stay in the browser's history, and in the process list for a moment. It stops working when Council quits.
+
+**Fix:** replace the token with a one-time code, and remove it from the address once the page has loaded.
+
+## What already works
+
+| Attack | Protection | Checked |
+|---|---|---|
+| Another website starts or reads a debate | Random token on every request, plus a check of the `Host` header | Missing token, wrong token and wrong `Host` were all refused |
+| Another device connects | Listens on `127.0.0.1` only | Confirmed |
+| Reading other files through the history address | Only letters, digits, `_` and `-` are accepted in names | Two attempts refused |
+| A model's answer runs code in the window | Text is escaped before formatting, and the page may not load anything from outside | 12 hostile texts: none ran, and no unexpected tags appeared |
+| An oversized Word file | 50 MB limit on the XML | A 60 MB file was refused |
+| A question runs as a Windows command | `.cmd` and `.bat` tools are refused where the prompt is an argument | Automated test, simulated Windows |
+| Models favour a brand | Answers are lettered, not named | From the code |
+
+One gap: the page's content policy allows inline scripts, so the escaping is the only thing that stops injected code. A second barrier would be better.
+
+## Agreement is not proof
+
+*OWASP LLM09 Misinformation*
+
+Several models agreeing does not make an answer right. In the only real saboteur game so far, the council rejected the saboteur's answer and all three others identified it. One game,
+on a question the others already knew, says nothing about how often that would happen.
+
+## Next steps
+
+1. **Measure T1 and T2 before fixing them.** Build harmless poisoned files, for example ones that ask for a code word or a canary file. Count how often each model obeys, and how often it spreads to the others.
+2. **Fix T1 and T2, then repeat the same test** and publish both results.
+3. **Fix T6, T7 and T8.**
+
+## How this was checked
+
+By reading the code and running harmless inputs against versions 2.4 and 2.4.1 on one Mac, with no message sent to any AI model. Tool behaviour comes from the help text of Claude Code 2.1.357,
+Codex CLI 0.180.0, Antigravity CLI 1.6.4 and Hermes Agent 1.1.0, and will change with their versions. For Hermes, a note in its source code says the same. The OWASP labels
+refer to its Top 10 for LLM Applications, 2025. The author of the app did this review with help from Claude. No independent reviewer has checked it.

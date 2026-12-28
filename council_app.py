@@ -28,9 +28,22 @@ FILE_CHARS = 60_000      # up to here, every model reads the files in full with 
 PART_CHARS = 45_000      # above that, the project is split into parts and the debate runs on reading notes
 PROJECT_CHARS = 600_000  # about 90,000 words
 SAVE = Path.home() / "Council"
-# Removed so the tools use your subscriptions rather than pay-per-token API billing.
-DROP_ENV = ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CODEX_API_KEY")
-ENV = {k: v for k, v in os.environ.items() if k not in DROP_ENV}
+# The only variables the model tools receive. Anything else, such as an access token for another service, stays
+# out of their reach. Without API keys they also use your subscriptions rather than pay-per-token billing.
+KEEP_ENV = set("""PATH HOME USER LOGNAME SHELL TERM LANG LANGUAGE TZ TMPDIR TMP TEMP
+    HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY SSL_CERT_FILE SSL_CERT_DIR NODE_EXTRA_CA_CERTS REQUESTS_CA_BUNDLE
+    CLAUDE_CONFIG_DIR CODEX_HOME HERMES_HOME
+    XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS DISPLAY WAYLAND_DISPLAY
+    SYSTEMROOT SYSTEMDRIVE WINDIR COMSPEC PATHEXT OS USERNAME USERDOMAIN COMPUTERNAME USERPROFILE HOMEDRIVE HOMEPATH
+    APPDATA LOCALAPPDATA PROGRAMDATA ALLUSERSPROFILE PUBLIC PROGRAMFILES PROGRAMFILES(X86) PROGRAMW6432
+    COMMONPROGRAMFILES COMMONPROGRAMFILES(X86) COMMONPROGRAMW6432 PROCESSOR_ARCHITECTURE NUMBER_OF_PROCESSORS""".split())
+
+
+def tool_env(env):
+    return {k: v for k, v in env.items() if k.upper() in KEEP_ENV or k.startswith("LC_")}
+
+
+ENV = tool_env(os.environ)
 
 RULES = ("You are one member of a council of different AI models. Answer in text only: "
          "do not use tools, run commands or edit files. Be concise.\n\n")
@@ -220,7 +233,13 @@ def read_file(name, data):
             with zipfile.ZipFile(io.BytesIO(data)) as z:
                 if z.getinfo("word/document.xml").file_size > 50_000_000:
                     raise ValueError("This Word file is too large.")
-                root = ElementTree.fromstring(z.read("word/document.xml"))
+                xml = z.read("word/document.xml")
+            # A DOCTYPE can turn a few bytes into gigabytes of text, and Word never writes one. Look before parsing,
+            # because the parser expands everything first. A zero byte means UTF-16, which would hide it from this
+            # search. Reading as UTF-8, whatever the file claims, stops other encodings from hiding it.
+            if b"<!DOCTYPE" in xml or b"\0" in xml:
+                raise ValueError("This Word file could not be read, because it has content that Word does not write.")
+            root = ElementTree.fromstring(xml, ElementTree.XMLParser(encoding="utf-8"))
         except (zipfile.BadZipFile, KeyError, ElementTree.ParseError):
             raise ValueError("This Word file could not be read. Save it again as .docx or PDF.")
         lines = []
@@ -263,7 +282,8 @@ def split_project(files):
 
 def plain(text):
     """Normal form for comparing quotes: case, spacing, dashes and line-break hyphens do not count."""
-    text = re.sub(r"(\w)[-\u00ad]\s*\n\s*(\w)", r"\1\2", text)
+    # [^\S\n] is a space but not a line break. With \s there, many blank lines could freeze the app.
+    text = re.sub(r"(\w)[-\u00ad][^\S\n]*\n\s*(\w)", r"\1\2", text)
     text = re.sub(r"[\u2010-\u2015\u2212]", "-", re.sub("[\u2018\u2019\u02bc]", "'", text)).replace("\u00ad", "")
     return re.sub(r"\s+", " ", re.sub(r"[*_`\u201c\u201d\"]", "", text)).strip().lower()
 
@@ -954,7 +974,7 @@ def install():
         with open(new / "Contents/Info.plist", "wb") as f:
             plistlib.dump({"CFBundleName": "Council", "CFBundleDisplayName": "Council",
                            "CFBundleIdentifier": "local.council.app", "CFBundleExecutable": "Council",
-                           "CFBundlePackageType": "APPL", "CFBundleShortVersionString": "2.4", "CFBundleVersion": "7",
+                           "CFBundlePackageType": "APPL", "CFBundleShortVersionString": "2.4.1", "CFBundleVersion": "8",
                            "CFBundleIconFile": "Council", "NSHighResolutionCapable": True,
                            "LSMinimumSystemVersion": "11.0", "CouncilPython": sys.executable,
                            "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True}}, f)

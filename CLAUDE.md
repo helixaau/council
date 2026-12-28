@@ -1,7 +1,7 @@
 # Council
 
 An app (Mac window; browser on Windows and Linux) in which several AI models debate a question: each proposes independently, a rotating
-chair drafts a decision, everyone votes, and objections feed the next draft. Version 2.4 (build 7).
+chair drafts a decision, everyone votes, and objections feed the next draft. Version 2.4.1 (build 8).
 
 ## Layout
 - `council_app.py`: the whole app in one file. Edit this.
@@ -11,6 +11,7 @@ chair drafts a decision, everyone votes, and objections feed the next draft. Ver
 - `sample-runs/`: copies of real debates, useful as test data.
 - `demo/`: replay page for the public. Generated, so never edit it by hand.
 - `tools/build_demo.py`: builds the demo from `PAGE` in `council_app.py` and the debates in `sample-runs/`.
+- `docs/THREAT_MODEL.md`: security review. Update a weakness there when you fix it.
 - `docs/images/`: README images, captured from the demo.
 - `private/` and `CLAUDE.local.md`: ignored by Git. Never commit them or quote them in public files.
 
@@ -46,7 +47,7 @@ Standard library only, plus `xcrun swiftc` for the window.
 - `check_quotes` flags quotes in a decision that do not appear in the attached files.
 
 ## Keep these behaviours
-- API key variables (`DROP_ENV`) are removed so the tools use subscriptions, not paid API billing.
+- The model tools receive only the variables in `KEEP_ENV`. Never add an API key or token: keys would switch the tools to paid API billing.
 - Each model runs in an empty temporary folder and is told not to use tools.
 - Proposals and objections are lettered, not named, so models judge arguments and not brands.
 - The critic is never the author of the draft. An unclear vote counts as an objection.

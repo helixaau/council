@@ -2,7 +2,7 @@
 
 Debates run through fake command-line tools, so nothing reaches a real model or uses quota.
 """
-import http.client, json, os, shutil, sys, tempfile, threading, time, unittest
+import http.client, io, json, os, shutil, subprocess, sys, tempfile, threading, time, unittest, zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -237,6 +237,54 @@ class System(unittest.TestCase):
                 self.assertIn("safely", job.ask("gemini", "Hi")[1])
             with mock.patch.object(app.shutil, "which", return_value="agy.exe"):
                 self.assertIn("too long", job.ask("gemini", "x" * 40_000)[1])
+
+
+class HostileFiles(unittest.TestCase):
+    """Attached files come from other people, so they must not be able to harm the computer. See docs/THREAT_MODEL.md."""
+    WORD = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+
+    def docx(self, xml):
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("word/document.xml", xml)
+        return data.getvalue()
+
+    def test_word_file_cannot_define_its_own_entities(self):  # T3
+        # Kept small, so this cannot fill the memory even if the protection is gone.
+        xml = ('<?xml version="1.0" encoding="{}"?><!DOCTYPE d [<!ENTITY a "aaaaaaaaaa"><!ENTITY b "&a;&a;&a;">]>'
+               f'<w:document {self.WORD}><w:p><w:t>&b;</w:t></w:p></w:document>')
+        for encoding in ("utf-8", "utf-16", "utf-16-le", "utf-16-be"):
+            with mock.patch.object(app.ElementTree, "fromstring") as parser:
+                with self.assertRaisesRegex(ValueError, "could not be read"):
+                    app.read_file("a.docx", self.docx(xml.format(encoding).encode(encoding)))
+            parser.assert_not_called()  # the parser expands entities before it reports anything
+        head, rest = xml.format("cp037").split("?>", 1)  # a readable first line, then letters in another encoding
+        with self.assertRaisesRegex(ValueError, "could not be read"):
+            app.read_file("a.docx", self.docx((head + "?>").encode() + rest.encode("cp037")))
+
+    def test_normal_word_file_still_works(self):
+        xml = (f'<w:document {self.WORD}><w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:t>Title</w:t></w:p>'
+               '<w:p><w:t>Fish &amp; chips</w:t></w:p></w:document>')
+        self.assertEqual(app.read_file("a.docx", self.docx(xml)), "# Title\nFish & chips")
+
+    def test_blank_lines_cannot_freeze_the_app(self):  # T4
+        # In a separate process, because a frozen pattern cannot be interrupted from inside.
+        code = ("import sys; sys.path.insert(0, sys.argv[1]); import council_app as app; "
+                "app.plain('a-' + ' \\n' * (app.PROJECT_CHARS // 2) + '!'); print('done')")
+        done = subprocess.run([sys.executable, "-B", "-c", code, str(ROOT)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.stdout.strip(), "done", done.stderr)
+
+    def test_words_split_across_lines_are_still_joined(self):
+        for text in ("exam-\nple", "exam- \n\t ple", "exam\u00ad\n \n ple", "exam-\r\nple"):
+            self.assertEqual(app.plain(text), "example", repr(text))
+        self.assertEqual(app.plain("well-known - yes"), "well-known - yes")
+
+    def test_only_listed_variables_reach_the_models(self):  # T5
+        given = {"PATH": "/bin", "HOME": "/home/me", "LC_ALL": "C", "https_proxy": "http://proxy", "SYSTEMROOT": "C:\\Windows"}
+        secret = dict.fromkeys(("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "CODEX_API_KEY", "GEMINI_API_KEY", "GITHUB_TOKEN",
+                                "AWS_SECRET_ACCESS_KEY", "DATABASE_URL", "SOMETHING_NEW"), "secret")
+        self.assertEqual(app.tool_env({**given, **secret}), given)
+        self.assertNotIn("secret", app.ENV.values())
 
 
 def old_debate(*votes, rounds=2):

@@ -123,6 +123,8 @@ python3 council_app.py
 - **Debates are saved on your computer**, in the `Council` folder inside your home folder.
 - **Models are told not to use tools**, and each runs in an empty temporary folder. Only the Codex command also runs
   in a read-only sandbox, so for the others this is an instruction and not a guarantee.
+- **Keys in environment variables are not passed on.** Council gives the AI tools only the settings they need, so sign in to each tool
+  with its own command. If Hermes gets its model key from an environment variable, save the key in Hermes instead.
 - **Agreement is not proof.** Models can share the same mistake. They also cannot look things up, so questions about
   current events can end in a split over what can be verified.
 
