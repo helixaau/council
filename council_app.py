@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Council: an app where several AI models debate a question until they agree.
+"""Trust Issues: an app where several AI models debate a question until they agree.
 
-  python3 council_app.py             Mac: install Council.app in ~/Applications and open it
-                                     Windows and Linux: open Council in your browser
+  python3 council_app.py             Mac: install "Trust Issues.app" in ~/Applications and open it
+                                     Windows and Linux: open it in your browser
   python3 council_app.py --browser   use it in a browser without installing
 
 It runs the command-line tools you are signed in to. Debates are saved in ~/Council.
+The app was called Council until version 2.6. File and folder names still use that name, so that saved debates keep working.
 """
 import base64, io, json, os, plistlib, re, secrets, shutil, signal, subprocess, sys, tempfile, threading, time, webbrowser, zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -848,7 +849,7 @@ class Handler(BaseHTTPRequestHandler):
         srv, (path, _, query) = self.server, self.path.partition("?")
         if path == "/":
             if not self.allowed(query[2:] if query.startswith("t=") else ""):
-                return self.reply({"error": "Open Council from its app"}, 403)
+                return self.reply({"error": "Open Trust Issues from its app"}, 403)
             return self.reply(PAGE.replace("__FONT__", FONT).replace("__TOKEN__", srv.token), kind="text/html")
         if not self.allowed(self.headers.get("X-Token")):
             return self.reply({"error": "Not allowed"}, 403)
@@ -970,7 +971,7 @@ def serve(browser):
     print(url, flush=True)
     try:
         if browser:
-            print("Council is open in your browser. To quit, press Ctrl+C here.", flush=True)
+            print("Trust Issues is open in your browser. To quit, press Ctrl+C here.", flush=True)
             webbrowser.open(url)
             while srv.running() or time.time() - srv.last_seen < 1800:  # quits 30 minutes after last use
                 time.sleep(5)
@@ -984,38 +985,51 @@ def serve(browser):
     os._exit(0)
 
 
+def remove_old_app(folder):
+    """Remove the app under its old name, but only if it really is this app."""
+    old = folder / "Council.app"
+    try:
+        with open(old / "Contents/Info.plist", "rb") as f:
+            ours = plistlib.load(f).get("CFBundleIdentifier") == "local.council.app"
+    except (OSError, ValueError, plistlib.InvalidFileException):
+        return False
+    if ours:
+        shutil.rmtree(old)
+    return ours
+
+
 def install():
-    app = Path.home() / "Applications" / "Council.app"
+    app = Path.home() / "Applications" / "Trust Issues.app"
     with tempfile.TemporaryDirectory() as tmp:
-        new = Path(tmp) / "Council.app"
+        new = Path(tmp) / "Trust Issues.app"
         exe, res = new / "Contents/MacOS", new / "Contents/Resources"
         exe.mkdir(parents=True), res.mkdir()
         shutil.copyfile(Path(__file__).resolve(), res / "council_app.py")
         (res / "Council.icns").write_bytes(base64.b64decode(ICON))
         (res / "Inter-LICENSE.txt").write_text(FONT_LICENSE, encoding="utf-8")
         with open(new / "Contents/Info.plist", "wb") as f:
-            plistlib.dump({"CFBundleName": "Council", "CFBundleDisplayName": "Council",
-                           "CFBundleIdentifier": "local.council.app", "CFBundleExecutable": "Council",
-                           "CFBundlePackageType": "APPL", "CFBundleShortVersionString": "2.5", "CFBundleVersion": "9",
+            plistlib.dump({"CFBundleName": "Trust Issues", "CFBundleDisplayName": "Trust Issues",
+                           "CFBundleIdentifier": "local.council.app", "CFBundleExecutable": "Trust Issues",
+                           "CFBundlePackageType": "APPL", "CFBundleShortVersionString": "2.6", "CFBundleVersion": "10",
                            "CFBundleIconFile": "Council", "NSHighResolutionCapable": True,
                            "LSMinimumSystemVersion": "11.0", "CouncilPython": sys.executable,
                            "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True}}, f)
         src = Path(tmp) / "main.swift"
         src.write_text(SWIFT, encoding="utf-8")
-        print("Building Council.app (this can take a minute)...")
+        print("Building Trust Issues.app (this can take a minute)...")
         try:
-            r = subprocess.run(["xcrun", "swiftc", "-O", "-swift-version", "5", str(src), "-o", str(exe / "Council")],
+            r = subprocess.run(["xcrun", "swiftc", "-O", "-swift-version", "5", str(src), "-o", str(exe / "Trust Issues")],
                                capture_output=True, text=True)
             built, why = r.returncode == 0, r.stderr.strip()
         except OSError as e:
             built, why = False, str(e)
         if not built:  # still a double-clickable app, but it opens in the browser
             import shlex
-            (exe / "Council").write_text(
+            (exe / "Trust Issues").write_text(
                 "#!/bin/bash\nexec " + shlex.quote(sys.executable) +
                 ' "$(dirname "$0")/../Resources/council_app.py" --browser\n')
-            (exe / "Council").chmod(0o755)
-            print("\nThe Mac window could not be built, so Council will open in your browser instead."
+            (exe / "Trust Issues").chmod(0o755)
+            print("\nThe Mac window could not be built, so Trust Issues will open in your browser instead."
                   "\nFor the window version, run: xcode-select --install   then run this installer again."
                   f"\nDetails: {why[-1500:]}\n")
         subprocess.run(["codesign", "--force", "--deep", "-s", "-", str(new)], capture_output=True)
@@ -1023,6 +1037,8 @@ def install():
         if app.exists():
             shutil.rmtree(app)
         shutil.move(str(new), str(app))
+    if remove_old_app(app.parent):
+        print("Removed the old Council.app. Your saved debates are untouched.")
     print(f"Installed: {app}")
     subprocess.run(["open", str(app)])
 
@@ -2944,7 +2960,7 @@ final class Council: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1080, height: 760),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
-        window.title = "Council"
+        window.title = "Trust Issues"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false
@@ -3008,7 +3024,7 @@ final class Council: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
 
     func fail(_ message: String) {
         let alert = NSAlert()
-        alert.messageText = "Council could not start"
+        alert.messageText = "Trust Issues could not start"
         alert.informativeText = message + "\n\nRun the installer again to repair it."
         alert.runModal()
         NSApp.terminate(nil)
@@ -3029,8 +3045,8 @@ final class Council: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUI
             holder.submenu = menu
             bar.addItem(holder)
         }
-        add("Council", [("Hide Council", #selector(NSApplication.hide(_:)), "h"),
-                        ("Quit Council", #selector(NSApplication.terminate(_:)), "q")])
+        add("Trust Issues", [("Hide Trust Issues", #selector(NSApplication.hide(_:)), "h"),
+                             ("Quit Trust Issues", #selector(NSApplication.terminate(_:)), "q")])
         add("Edit", [("Undo", Selector(("undo:")), "z"), ("Redo", Selector(("redo:")), "Z"),
                      ("Cut", #selector(NSText.cut(_:)), "x"), ("Copy", #selector(NSText.copy(_:)), "c"),
                      ("Paste", #selector(NSText.paste(_:)), "v"), ("Select All", #selector(NSText.selectAll(_:)), "a")])
@@ -3054,7 +3070,7 @@ app.delegate = council
 app.run()
 '''
 
-PAGE = r'''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Council</title>
+PAGE = r'''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Trust Issues</title>
 <meta name="viewport" content="width=device-width">
 <style>
 @font-face{font-family:Inter;font-weight:100 900;src:url(data:font/woff2;base64,__FONT__) format("woff2")}
@@ -3189,7 +3205,7 @@ details .md{margin:2px 30px 20px 90px;max-width:70ch}
 @media(max-width:760px){body{grid-template-columns:1fr}aside{display:none}main{padding:44px 18px}.felt,.live .felt{padding:44px 24px}.seat small{display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}.seat.think i{animation-duration:4s}}
 </style></head><body>
-<aside><div class="brand">Council</div><button id="new">New debate</button><div id="list"></div><button id="test">Test connections</button><button id="folder">Show saved files</button></aside>
+<aside><div class="brand">Trust Issues</div><button id="new">New debate</button><div id="list"></div><button id="test">Test connections</button><button id="folder">Show saved files</button></aside>
 <main><div class="wrap">
  <div class="table" id="table">
   <div id="seats"></div>

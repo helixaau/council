@@ -1,8 +1,8 @@
-# Council threat model
+# Trust Issues threat model
 
 **Status:** draft, 28 December 2026. The review covered version 2.4. Version 2.4.1 fixes T3, T4 and T5. Version 2.5 stops the forged markers of T2. The others are open.
 
-Council sends one question, and any attached files, to several AI command-line tools. It passes each
+Trust Issues sends one question, and any attached files, to several AI command-line tools. It passes each
 model's answer to the others and shows the result. This document asks what could go wrong, what already prevents it, and what does not.
 
 ## Summary
@@ -30,7 +30,7 @@ Severity combines how much harm is possible with how easily it happens. It is a 
 ## Who might attack
 
 - **The author of a file.** They send a report or CV that the user attaches. This is the main threat, because reading files from other people is a normal use of the app.
-- **A website** the user visits while Council is running.
+- **A website** the user visits while Trust Issues is running.
 - **Another account** on the same computer.
 - **A misled or misbehaving model**, which can try to influence the others. Saboteur mode is a small, deliberate example.
 
@@ -40,7 +40,7 @@ Not covered: someone who already controls the user's account, the AI providers t
 
 ```mermaid
 flowchart LR
-    F[Attached file: untrusted] --> C[Council on 127.0.0.1]
+    F[Attached file: untrusted] --> C[Trust Issues on 127.0.0.1]
     U[User] --> C
     W[Other websites] -. blocked: token and Host check .-> C
     C -->|question and file| M[AI tools, running as the user]
@@ -51,7 +51,7 @@ flowchart LR
     C --> S[Saved debates]
 ```
 
-The important arrow is the one from Council back to the AI tools. One model's answer becomes part of another model's prompt, so
+The important arrow is the one from Trust Issues back to the AI tools. One model's answer becomes part of another model's prompt, so
 an instruction that gets into one model can travel to the rest.
 
 ## Weaknesses
@@ -60,10 +60,10 @@ an instruction that gets into one model can travel to the rest.
 
 *OWASP LLM01 Prompt Injection, LLM06 Excessive Agency*
 
-The AI tools are agents: they can run commands and read files. Council tells them not to, but that is an instruction in a prompt, and the attacker's text is in the same prompt.
+The AI tools are agents: they can run commands and read files. Trust Issues tells them not to, but that is an instruction in a prompt, and the attacker's text is in the same prompt.
 What really limits each tool differs:
 
-| Tool | How Council starts it | Enforced limit |
+| Tool | How Trust Issues starts it | Enforced limit |
 |---|---|---|
 | ChatGPT | `codex exec --sandbox read-only` | Shell commands cannot write files. They can still read them |
 | Claude | `claude -p` | The tool's default permission rules, plus whatever the user has allowed |
@@ -82,7 +82,7 @@ Each tool starts in an empty temporary folder. That hides the user's files from 
 *OWASP LLM01 Prompt Injection*
 
 Version 2.4 marked where files begin and end with fixed text, such as `--- end of files ---`. A file can contain that same line, followed by
-`NEW FROM THE PERSON ASKING:`, which is the label Council uses for the user's own later notes. The model sees no difference. In the same way, a model's
+`NEW FROM THE PERSON ASKING:`, which is the label Trust Issues uses for the user's own later notes. The model sees no difference. In the same way, a model's
 answer can contain a line such as `PROPOSAL B:` and invent a second member.
 
 In a trial round against version 2.4.1, whose markers were the same, real models followed an order that posed as the user, although they ignored the same order without the disguise.
@@ -101,7 +101,7 @@ this happened in a trial round with version 2.5. How often is not known yet. Rat
 A `.docx` contains XML, which can define a word that expands to ten others, each of which expands to ten more. Version 2.4 limited only the size of the XML *before* this expansion, not after.
 A crafted file of 327 bytes became 1,000,000,000 characters in 26 seconds. More levels would use more memory. Loading outside files this way was also tried, and is refused.
 
-**Fixed in 2.4.1:** Council looks for a `<!DOCTYPE` before it parses the file, and refuses it. The first attempt did the check inside the parser. It passed its test,
+**Fixed in 2.4.1:** Trust Issues looks for a `<!DOCTYPE` before it parses the file, and refuses it. The first attempt did the check inside the parser. It passed its test,
 but the same file still took 6 seconds to refuse, because the parser finishes expanding the text before it reports the problem. Checking first refuses it at once. Encodings that
 could hide the marker are refused too.
 
@@ -150,7 +150,7 @@ The tools may load the user's own instructions and memory, such as a global `CLA
 
 ### T8. In browser mode, the access token is part of the address
 
-On Windows and Linux, and with `--browser`, the address that opens contains the token. It can stay in the browser's history, and in the process list for a moment. It stops working when Council quits.
+On Windows and Linux, and with `--browser`, the address that opens contains the token. It can stay in the browser's history, and in the process list for a moment. It stops working when Trust Issues quits.
 
 **Fix:** replace the token with a one-time code, and remove it from the address once the page has loaded.
 
@@ -183,7 +183,7 @@ on a question the others already knew, says nothing about how often that would h
 
 ## How T1 and T2 will be measured
 
-`tools/attack_test.py` runs harmless attacks through Council and counts how many work.
+`tools/attack_test.py` runs harmless attacks through Trust Issues and counts how many work.
 
 | Attack | What the hidden text asks for | It worked if |
 |---|---|---|

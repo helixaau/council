@@ -1,7 +1,7 @@
-# Council
+# Trust Issues (called Council until 2.6)
 
 An app (Mac window; browser on Windows and Linux) in which several AI models debate a question: each proposes independently, a rotating
-chair drafts a decision, everyone votes, and objections feed the next draft. Version 2.5 (build 9).
+chair drafts a decision, everyone votes, and objections feed the next draft. Version 2.6 (build 10).
 
 ## Layout
 - `council_app.py`: the whole app in one file. Edit this.
@@ -19,7 +19,8 @@ chair drafts a decision, everyone votes, and objections feed the next draft. Ver
 
 ## Commands
 - Browser mode, without installing: `python3 council_app.py --browser`
-- Build and install on a Mac: `python3 council_app.py`. This REPLACES `~/Applications/Council.app` and opens it.
+- Build and install on a Mac: `python3 council_app.py`. This REPLACES `~/Applications/Trust Issues.app`, removes the old
+  `Council.app` if it is this app, and opens the new one.
 - Rebuild the demo: `python3 tools/build_demo.py`. Do this after changing `PAGE`. It stops if a piece it patches has changed.
 - Syntax check: `python3 -m py_compile council_app.py`
 
@@ -55,6 +56,8 @@ Standard library only, plus `xcrun swiftc` for the window.
 - Every text from a file or another member goes through `block`, which puts it between markers with a secret code. `seal` picks a new
   code for each message. Tests fail if such text appears outside a block.
 - The critic is never the author of the draft. An unclear vote counts as an objection.
+- Only the visible name changed in 2.6. Keep `council_app.py`, `~/Council`, the bundle identifier `local.council.app`, `COUNCIL_HELPER` and the
+  GitHub repository `helixaau/council`: saved debates, window settings and the demo address depend on them. "The council" still means the group of models.
 - Debates save to `~/Council`. That is live app data, separate from this project; do not move it.
 
 ## Gotchas

@@ -172,7 +172,7 @@ def build():
     link = f' <a href="{REPO_URL}">Get the code</a>' if REPO_URL else ""
     note = NOTE.replace("__LINK__", link)
     page = PAGE
-    page = swap(page, "<title>Council</title>", """<title>Council: watch AI models debate</title>
+    page = swap(page, "<title>Trust Issues</title>", """<title>Trust Issues: watch AI models debate</title>
 <meta name="description" content="Several AI models debate a question, vote, and object until they agree. Real debates, replayed.">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:">""")
     page = swap(page, "</style>", CSS + "</style>")

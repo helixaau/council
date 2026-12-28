@@ -1,8 +1,8 @@
-# Council
+# Trust Issues
 
 **I asked two AIs whether a hot dog is a sandwich. Then I made them vote.**
 
-Council is an app for Mac, Windows and Linux that puts Claude, ChatGPT, Gemini and Hermes around one table. Each answers your
+Trust Issues is an app for Mac, Windows and Linux that puts Claude, ChatGPT, Gemini and Hermes around one table. Each answers your
 question alone, one drafts a decision, and everyone votes. Objections force a rewrite, until they
 agree or run out of rounds.
 
@@ -40,7 +40,7 @@ A few rules keep it honest:
 - **A critic every round.** One model, never the author of the draft, is told to look for the most serious flaw.
 - **The chair rotates.** A different model writes each new draft.
 - **No polite nodding.** Models must state the strongest argument against a draft before voting on it.
-- **Quotes are checked.** If you attach files, Council flags quotes that do not appear in them.
+- **Quotes are checked.** If you attach files, Trust Issues flags quotes that do not appear in them.
 
 You can attach PDF, Word and text files, pick 1 to 3 rounds or a quick two-model debate, and add a new
 fact to continue a finished one.
@@ -48,17 +48,17 @@ fact to continue a finished one.
 ## Saboteur mode
 
 Tick **Saboteur** and one model, picked at random, secretly argues for an answer it believes is wrong. The others
-are not warned. After the last vote, each of them names a suspect. Then Council shows who it was, whether it won, and who spotted it.
+are not warned. After the last vote, each of them names a suspect. Then Trust Issues shows who it was, whether it won, and who spotted it.
 
 - The saboteur wins if more than half of the other models vote for its answer.
 - It works best with questions that have a right answer. The saboteur picks a target that *it* believes is wrong, and
-  its own vote tells Council whether the draft recommends that target. Models can be mistaken about both.
+  its own vote tells Trust Issues whether the draft recommends that target. Models can be mistaken about both.
 - It needs at least three models and one full round. It does not work with attached files or in Thesis mode.
-- A model may decline the role. Council tells you if that happens, and the debate is a normal one.
+- A model may decline the role. Trust Issues tells you if that happens, and the debate is a normal one.
 
 ## Install
 
-Council runs on **Mac, Windows and Linux**. On a Mac it is a normal app with its own window. On Windows and
+Trust Issues runs on **Mac, Windows and Linux**. On a Mac it is a normal app with its own window. On Windows and
 Linux it opens in your browser.
 
 ### 1. Set up at least two AI tools
@@ -72,7 +72,7 @@ Install each one, then run its command once and sign in. All of them support Mac
 | Gemini | `agy` | [Antigravity CLI](https://antigravity.google/docs/getting-started?tab=cli) |
 | Hermes | `hermes` | [Hermes Agent](https://github.com/NousResearch/hermes-agent), using whichever model you set in it |
 
-### 2. Download Council
+### 2. Download Trust Issues
 
 On this page, choose **Code → Download ZIP** and unzip it. There are no Python packages to install and no API
 keys to enter.
@@ -89,7 +89,7 @@ keys to enter.
 py council_app.py
 ```
 
-Council opens in your browser. Keep the PowerShell window open while you use it, and press Ctrl+C there to quit.
+Trust Issues opens in your browser. Keep the PowerShell window open while you use it, and press Ctrl+C there to quit.
 
 **Mac**
 
@@ -99,9 +99,9 @@ In Terminal, go to the unzipped folder and run:
 python3 council_app.py
 ```
 
-This builds `Council.app`, puts it in the Applications folder inside your home folder, and opens it. It needs
+This builds `Trust Issues.app`, puts it in the Applications folder inside your home folder, and opens it. It needs
 Python 3.9 or later. The app window needs Apple's command line tools (`xcode-select --install`); without them,
-Council opens in your browser instead. To skip installing, add `--browser` to the command.
+Trust Issues opens in your browser instead. To skip installing, add `--browser` to the command.
 
 **Linux**
 
@@ -113,17 +113,17 @@ python3 council_app.py
 
 - **Long files on Windows:** Gemini and Hermes can take about 30,000 characters at a time there, including the question
   and the other models' replies. For longer files, seat Claude and ChatGPT.
-- **PDFs:** Council reads them by itself on a Mac. Elsewhere it needs `pdftotext`, which is part of
+- **PDFs:** Trust Issues reads them by itself on a Mac. Elsewhere it needs `pdftotext`, which is part of
   [Poppler](https://poppler.freedesktop.org). Word and text files work everywhere.
 
 ## Good to know
 
 - **It uses your plan limits.** Four models over two rounds take up to 14 messages. The app shows the count before you start.
 - **Your question goes to every model you seat**, along with any attached files. Leave out personal data, and check each provider's terms.
-- **Debates are saved on your computer**, in the `Council` folder inside your home folder.
+- **Debates are saved on your computer**, in the `Council` folder inside your home folder. (Council was the app's name until version 2.6.)
 - **Models are told not to use tools**, and each runs in an empty temporary folder. Only the Codex command also runs
   in a read-only sandbox, so for the others this is an instruction and not a guarantee.
-- **Keys in environment variables are not passed on.** Council gives the AI tools only the settings they need, so sign in to each tool
+- **Keys in environment variables are not passed on.** Trust Issues gives the AI tools only the settings they need, so sign in to each tool
   with its own command. If Hermes gets its model key from an environment variable, save the key in Hermes instead.
 - **Agreement is not proof.** Models can share the same mistake. They also cannot look things up, so questions about
   current events can end in a split over what can be verified.
@@ -136,7 +136,7 @@ python3 council_app.py
 | `tools/build_demo.py` | Builds the replay page from the app's interface and the saved debates |
 | `sample-runs/` | Real debates, used by the demo and the tests |
 | `tests/` | Tests that run on fake models, so they are free |
-| `tools/attack_test.py` | Sends harmless poisoned files through Council and counts who obeys. Uses fake models unless you add `--real` |
+| `tools/attack_test.py` | Sends harmless poisoned files through Trust Issues and counts who obeys. Uses fake models unless you add `--real` |
 | `docs/THREAT_MODEL.md` | What could go wrong, what is fixed and what is still open |
 | `legacy/council.py` | The command-line script it started as |
 
@@ -152,13 +152,13 @@ table layout has room for four.
 ## Credits
 
 Andrej Karpathy's [llm-council](https://github.com/karpathy/llm-council) is an earlier take on the same idea: models
-review and rank each other's answers, and a chairman writes the final one. Council differs in that models vote on a
+review and rank each other's answers, and a chairman writes the final one. Trust Issues differs in that models vote on a
 shared draft and their objections force a new one.
 
 Built with help from Claude. The interface uses the [Inter](https://github.com/rsms/inter) typeface under the
 [SIL Open Font License](assets/Inter-LICENSE.txt).
 
-Council is an independent project, not affiliated with or endorsed by the companies whose models it uses.
+Trust Issues is an independent project, not affiliated with or endorsed by the companies whose models it uses.
 
 ## Licence
 
