@@ -1,7 +1,7 @@
 # Trust Issues (called Council until 2.6)
 
 An app (Mac window; browser on Windows and Linux) in which several AI models debate a question: each proposes independently, a rotating
-chair drafts a decision, everyone votes, and objections feed the next draft. Version 2.6 (build 10).
+chair drafts a decision, everyone votes, and objections feed the next draft. Version 2.7 (build 11).
 
 ## Layout
 - `council_app.py`: the whole app in one file. Edit this.
@@ -51,7 +51,8 @@ Standard library only, plus `xcrun swiftc` for the window.
 
 ## Keep these behaviours
 - The model tools receive only the variables in `KEEP_ENV`. Never add an API key or token: keys would switch the tools to paid API billing.
-- Each model runs in an empty temporary folder and is told not to use tools.
+- Each model runs in an empty temporary folder, is told not to use tools, and has its tools switched off by the options in `MEMBERS`
+  (`CODEX_OFF`, `AGY_OFF`). Never drop an option to make a tool work: an unknown option must stop that member.
 - Proposals and objections are lettered, not named, so models judge arguments and not brands.
 - Every text from a file or another member goes through `block`, which puts it between markers with a secret code. `seal` picks a new
   code for each message. Tests fail if such text appears outside a block.

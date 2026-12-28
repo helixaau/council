@@ -14,13 +14,26 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from xml.etree import ElementTree
 
+# The tools are agents: left alone they can run commands, open files and start add-ons. A debate needs only text, so each
+# command switches that off with options, because a file can talk a model out of an instruction. If a tool does not know
+# one of these options it stops with an error, and that member sits out. Never drop an option to make a tool work.
+CODEX_OFF = [part for feature in ("shell_tool", "unified_exec", "apps", "plugins", "hooks", "view_image", "image_generation",
+                                  "browser_use", "computer_use", "goals", "multi_agent", "sleep_tool", "tool_suggest")
+             for part in ("--disable", feature)]
+AGY_OFF = json.dumps({"toolPermission": "strict", "permissions": {"allow": [], "deny": [
+    f"{action}(*)" for action in ("command", "read_file", "write_file", "read_url", "execute_url", "mcp", "unsandboxed")]}})
+
 # id: (label, command, how to fix it). {p} = prompt as an argument; without it the prompt goes to stdin.
 # If a tool changes its flags, edit this table and run the installer again.
 MEMBERS = {
-    "claude":  ("Claude",  ["claude", "-p"], "claude"),
-    "chatgpt": ("ChatGPT", ["codex", "exec", "--skip-git-repo-check", "--sandbox", "read-only", "-"], "codex login"),
-    "gemini":  ("Gemini",  ["agy", "-p", "{p}"], "agy"),
-    "hermes":  ("Hermes",  ["hermes", "-z", "{p}"], "hermes model"),
+    "claude":  ("Claude",  ["claude", "-p", "--safe-mode", "--strict-mcp-config", "--tools", ""], "claude"),
+    # --ignore-user-config also drops add-on servers, which run outside the sandbox
+    "chatgpt": ("ChatGPT", ["codex", "exec", "--skip-git-repo-check", "--sandbox", "read-only", "--ignore-user-config",
+                            "--web-search", "disabled", "--no-subagents", *CODEX_OFF, "-"], "codex login"),
+    # its tools stay visible to the model, but a deny rule beats everything the user has allowed
+    "gemini":  ("Gemini",  ["agy", "--sandbox", "--disable-slash-commands", "--settings", AGY_OFF, "-p", "{p}"], "agy"),
+    # naming one tool set leaves out all others; "clarify" only asks the user questions, and offers nothing in this mode
+    "hermes":  ("Hermes",  ["hermes", "--ignore-rules", "-t", "clarify", "-z", "{p}"], "hermes model"),
 }
 TIMEOUT = 600
 WINDOWS = os.name == "nt"
@@ -1010,7 +1023,7 @@ def install():
         with open(new / "Contents/Info.plist", "wb") as f:
             plistlib.dump({"CFBundleName": "Trust Issues", "CFBundleDisplayName": "Trust Issues",
                            "CFBundleIdentifier": "local.council.app", "CFBundleExecutable": "Trust Issues",
-                           "CFBundlePackageType": "APPL", "CFBundleShortVersionString": "2.6", "CFBundleVersion": "10",
+                           "CFBundlePackageType": "APPL", "CFBundleShortVersionString": "2.7", "CFBundleVersion": "11",
                            "CFBundleIconFile": "Council", "NSHighResolutionCapable": True,
                            "LSMinimumSystemVersion": "11.0", "CouncilPython": sys.executable,
                            "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True}}, f)

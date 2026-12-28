@@ -121,8 +121,8 @@ python3 council_app.py
 - **It uses your plan limits.** Four models over two rounds take up to 14 messages. The app shows the count before you start.
 - **Your question goes to every model you seat**, along with any attached files. Leave out personal data, and check each provider's terms.
 - **Debates are saved on your computer**, in the `Council` folder inside your home folder. (Council was the app's name until version 2.6.)
-- **Models are told not to use tools**, and each runs in an empty temporary folder. Only the Codex command also runs
-  in a read-only sandbox, so for the others this is an instruction and not a guarantee.
+- **The models can't run commands or open your files.** The app starts each AI tool with those abilities switched off, in an empty
+  temporary folder. Gemini could still search the web, although it is told not to. If a tool is too old to know these options, it stops with an error; update it.
 - **Keys in environment variables are not passed on.** Trust Issues gives the AI tools only the settings they need, so sign in to each tool
   with its own command. If Hermes gets its model key from an environment variable, save the key in Hermes instead.
 - **Agreement is not proof.** Models can share the same mistake. They also cannot look things up, so questions about

@@ -287,6 +287,44 @@ class HostileFiles(unittest.TestCase):
         self.assertNotIn("secret", app.ENV.values())
 
 
+class Limits(Debate):
+    """A debate needs only text, so every tool must start with its own tools switched off."""
+    def test_every_tool_starts_limited(self):
+        cmd = {n: c for n, (_, c, _) in REAL_MEMBERS.items()}
+        self.assertEqual(set(cmd), {"claude", "chatgpt", "gemini", "hermes"}, "a new member needs limits, and a check here")
+        after = lambda n, option: cmd[n][cmd[n].index(option) + 1]
+        self.assertEqual(after("claude", "--tools"), "")
+        for n, options in dict(claude={"--strict-mcp-config", "--safe-mode"}, chatgpt={"--ignore-user-config", "--no-subagents"},
+                               gemini={"--sandbox", "--disable-slash-commands"}, hermes={"--ignore-rules"}).items():
+            self.assertLessEqual(options, set(cmd[n]))
+        self.assertEqual(after("chatgpt", "--sandbox"), "read-only")
+        self.assertEqual(after("chatgpt", "--web-search"), "disabled")
+        off = {b for a, b in zip(cmd["chatgpt"], cmd["chatgpt"][1:]) if a == "--disable"}
+        self.assertEqual(off, {"shell_tool", "unified_exec", "apps", "plugins", "hooks", "view_image", "image_generation",
+                               "browser_use", "computer_use", "goals", "multi_agent", "sleep_tool", "tool_suggest"})
+        rules = json.loads(after("gemini", "--settings"))
+        self.assertEqual((rules["toolPermission"], rules["permissions"]["allow"]), ("strict", []))
+        self.assertLessEqual({"command(*)", "read_file(*)", "write_file(*)", "mcp(*)", "read_url(*)"}, set(rules["permissions"]["deny"]))
+        self.assertEqual(after("hermes", "-t"), "clarify")
+        for c in cmd.values():
+            self.assertFalse([p for p in c if "dangerous" in p or p == "--yolo"])
+
+    def test_prompt_cannot_become_an_option(self):
+        for n, (_, c, _) in REAL_MEMBERS.items():
+            if "{p}" in c:
+                self.assertEqual((c[-1], c[-2]), ("{p}", {"gemini": "-p", "hermes": "-z"}[n]))
+
+    def test_a_tool_that_refuses_a_limit_sits_out(self):
+        """An old version of a tool stops at an option it does not know. It must not be asked again without the limits."""
+        job = self.job(1, claude=[YES], codex=[YES], agy=[YES], hermes=[YES])
+        calls = self.box / "calls"
+        old = f"import sys; open({str(calls)!r}, 'a').write('x'); sys.exit('error: unknown option --tools')"
+        app.MEMBERS["claude"] = ("Claude", [sys.executable, "-c", old], "claude")
+        text, error = job.ask("claude", "Question?")
+        self.assertEqual((text, calls.read_text()), ("", "x"))
+        self.assertIn("unknown option", error)
+
+
 class OldName(unittest.TestCase):
     def test_installer_removes_only_this_app(self):
         with tempfile.TemporaryDirectory() as tmp:

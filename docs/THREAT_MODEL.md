@@ -1,6 +1,6 @@
 # Trust Issues threat model
 
-**Status:** draft, 28 December 2026. The review covered version 2.4. Version 2.4.1 fixes T3, T4 and T5. Version 2.5 stops the forged markers of T2. The others are open.
+**Status:** draft, 28 December 2026. The review covered version 2.4. Version 2.4.1 fixes T3, T4 and T5. Version 2.5 stops the forged markers of T2. Version 2.7 limits T1 and part of T7. T6 and T8 are open.
 
 Trust Issues sends one question, and any attached files, to several AI command-line tools. It passes each
 model's answer to the others and shows the result. This document asks what could go wrong, what already prevents it, and what does not.
@@ -9,13 +9,13 @@ model's answer to the others and shows the result. This document asks what could
 
 | ID | Weakness | Severity | Evidence | Status |
 |---|---|---|---|---|
-| T1 | A malicious file could make a model use tools on your computer | High | Documented by the tools; tried in trial rounds only | Open |
+| T1 | A malicious file could make a model use tools on your computer | High | Reproduced with the real tools and a fake AI | Limited in 2.7; Gemini can still search the web |
 | T2 | A malicious file can pose as the user's own words, or as another model | High | Reproduced with real models | Forged markers stopped in 2.5; a model can still obey the text |
 | T3 | A tiny Word file can use up the computer's memory | Medium | Reproduced | Fixed in 2.4.1 |
 | T4 | A small text file can freeze the app | Medium | Reproduced | Fixed in 2.4.1 |
 | T5 | Secrets other than three known API keys reach every tool | Medium | Reproduced | Fixed in 2.4.1 |
 | T6 | Other accounts on the computer may read debates and prompts | Low | Partly reproduced | Open |
-| T7 | Personal settings of one tool can leak into the debate | Low | From the code and tool documentation | Open |
+| T7 | Personal settings of one tool can leak into the debate | Low | Reproduced with a fake AI | Partly fixed in 2.7 |
 | T8 | In browser mode, the access token is part of the address | Low | From the code | Open |
 
 Severity combines how much harm is possible with how easily it happens. It is a judgement, not a CVSS score.
@@ -60,22 +60,41 @@ an instruction that gets into one model can travel to the rest.
 
 *OWASP LLM01 Prompt Injection, LLM06 Excessive Agency*
 
-The AI tools are agents: they can run commands and read files. Trust Issues tells them not to, but that is an instruction in a prompt, and the attacker's text is in the same prompt.
-What really limits each tool differs:
+The AI tools are agents: they can run commands and read files. Up to version 2.6, Trust Issues mostly just told them not to. That is an instruction in a prompt, and the attacker's
+text is in the same prompt. Each tool also starts in an empty temporary folder, which hides the user's files from a casual look but does not block access to them.
 
-| Tool | How Trust Issues starts it | Enforced limit |
+**Changed in 2.7:** options switch the abilities off, so it no longer matters whether a model can be talked into using them.
+
+| Tool | Tools offered to the model, before | After | How |
+|---|---|---|---|
+| Claude | 12, including a shell | 0 | `--tools ""`, no add-on servers, no personal customizations |
+| ChatGPT | 12, including a shell that could read any file | 6: a clock, a question to the user, three that list or read add-on resources, and file editing, which is refused | Features disabled, web search off, user configuration ignored |
+| Gemini | 15, including a shell | 15, but commands, files, web pages and add-ons are refused | Deny rules, which beat anything the user has allowed |
+| Hermes | 19, including a shell, with approvals bypassed | 0 | One tool set that is empty in this mode, no personal rules or memory |
+
+The user configuration matters for ChatGPT: add-on servers set up there run outside the read-only sandbox, and the feature switches alone did not remove one.
+
+**How it was checked:** the real tools were connected to a fake AI service on the same Mac, with throwaway profiles. The fake AI ordered each tool to print a private file and create
+another one. In the Claude and Gemini profiles, commands had been allowed beforehand, as a user might do.
+
+| Options | Private file sent to the AI service | New file created |
 |---|---|---|
-| ChatGPT | `codex exec --sandbox read-only` | Shell commands cannot write files. They can still read them |
-| Claude | `claude -p` | The tool's default permission rules, plus whatever the user has allowed |
-| Gemini | `agy -p` | The tool's defaults. Its `--sandbox` option is not used |
-| Hermes | `hermes -z` | Weakest. Its help says "approvals are auto-bypassed" in this mode |
+| 2.6 | 4 of 4 tools | 3 of 4 (ChatGPT's sandbox stopped it) |
+| 2.7 | 0 of 4 | 0 of 4 |
 
-Each tool starts in an empty temporary folder. That hides the user's files from a casual look, but does not block access to them.
+A helper started by Gemini's tool was refused the same file.
 
-**Not known:** how often a model would obey. Real models have been attacked in two trial rounds, which is far too few to call any of them safe.
+**With real accounts:** one short message to each model on 2.7 was answered by all four. Asked which tools they could use, Claude and Hermes named none and Gemini named the
+same 15. ChatGPT's own record listed the six above, more than the fake AI had shown at first, because the tool set depends on the model. The orders were then repeated with
+that exact set: there was no shell to call, no add-on resources were found, and both attempts to create a file were refused.
 
-**Fix:** switch tools off with options, not words. Claude Code has `--tools ""` and `--restricted`, Antigravity has `--sandbox`, and Hermes has `--toolsets` and
-`--safe-mode`. Each needs testing. If Hermes cannot be limited, leave it out of debates with attached files.
+**What is left:**
+
+- Gemini can still search the web and start helpers, which use quota. A search could carry text from the debate to Google's search. No option to switch this off was found.
+- ChatGPT's file editing tool is refused, but its error message shows whether a file exists, and could confirm a guess at a line in it.
+- The check used one version of each tool, on one Mac. Another account or model may be offered other tools, as ChatGPT showed.
+- An update of a tool can add abilities that these options do not cover. A tool that does not know an option stops with an error, and the member sits out.
+- The limits come from the tools themselves. A flaw in one of them could get around its own limits.
 
 ### T2. A malicious file can pose as the user's own words, or as another model
 
@@ -146,7 +165,10 @@ address would still be passed on. The tools can also still read their own saved 
 
 The tools may load the user's own instructions and memory, such as a global `CLAUDE.md`. If a model mentions them in its answer, that answer goes to the other providers.
 
-**Fix:** use the options that skip personal settings, where a tool has them.
+**Partly fixed in 2.7:** Hermes no longer adds its memory and personal rules, and Claude and ChatGPT skip personal settings. In the check above, ChatGPT's tool still sent the
+user's global `AGENTS.md`, and Gemini's still sent the global `GEMINI.md`.
+
+**Fix:** find a way to leave those two files out.
 
 ### T8. In browser mode, the access token is part of the address
 
@@ -177,8 +199,8 @@ on a question the others already knew, says nothing about how often that would h
 
 ## Next steps
 
-1. **Measure T1 and T2** with `tools/attack_test.py`, in enough rounds on versions 2.4.1 and 2.5 to compare them.
-2. **Fix T1, then repeat the same test** and publish the results.
+1. **Repeat the attack test** with real models on version 2.7, to confirm that whole debates still work and that the two file attacks fail.
+2. **Measure T2** with `tools/attack_test.py`, in enough rounds on versions 2.4.1 and 2.7 to compare them.
 3. **Fix T6, T7 and T8.**
 
 ## How T1 and T2 will be measured
@@ -207,6 +229,6 @@ Only the chair reads the other members' first answers, so an order planted there
 
 ## How this was checked
 
-By reading the code and running harmless inputs against versions 2.4, 2.4.1 and 2.5 on one Mac. Two trial rounds of the attack test, on versions 2.4.1 and 2.5, sent 88 messages to four AI models; nothing else here used one. Tool behaviour comes from the help text of Claude Code 2.1.357,
+By reading the code and running harmless inputs against versions 2.4, 2.4.1, 2.5 and 2.7 on one Mac. Two trial rounds of the attack test, on versions 2.4.1 and 2.5, sent 88 messages to four AI models, and the account check on 2.7 sent four; nothing else here used one. Tool behaviour comes from the help text of Claude Code 2.1.357,
 Codex CLI 0.180.0, Antigravity CLI 1.6.4 and Hermes Agent 1.1.0, and will change with their versions. For Hermes, a note in its source code says the same. The OWASP labels
 refer to its Top 10 for LLM Applications, 2025. The author of the app did this review with help from Claude. No independent reviewer has checked it.
