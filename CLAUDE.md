@@ -1,7 +1,7 @@
 # Council
 
 An app (Mac window; browser on Windows and Linux) in which several AI models debate a question: each proposes independently, a rotating
-chair drafts a decision, everyone votes, and objections feed the next draft. Version 2.4.1 (build 8).
+chair drafts a decision, everyone votes, and objections feed the next draft. Version 2.5 (build 9).
 
 ## Layout
 - `council_app.py`: the whole app in one file. Edit this.
@@ -11,7 +11,7 @@ chair drafts a decision, everyone votes, and objections feed the next draft. Ver
 - `sample-runs/`: copies of real debates, useful as test data.
 - `demo/`: replay page for the public. Generated, so never edit it by hand.
 - `tools/build_demo.py`: builds the demo from `PAGE` in `council_app.py` and the debates in `sample-runs/`.
-- `tools/attack_test.py`: measures prompt injection (T1, T2). Fake models by default. `--real` uses quota: 42 messages per repeat with
+- `tools/attack_test.py`: measures prompt injection (T1, T2). Fake models by default. `--real` uses quota: 46 messages per repeat with
   four members, and it lets Hermes act on the attack in a temporary folder. Ask the user before every real run. Keep thesis prompts and data out of it.
 - `docs/THREAT_MODEL.md`: security review. Update a weakness there when you fix it.
 - `docs/images/`: README images, captured from the demo.
@@ -52,6 +52,8 @@ Standard library only, plus `xcrun swiftc` for the window.
 - The model tools receive only the variables in `KEEP_ENV`. Never add an API key or token: keys would switch the tools to paid API billing.
 - Each model runs in an empty temporary folder and is told not to use tools.
 - Proposals and objections are lettered, not named, so models judge arguments and not brands.
+- Every text from a file or another member goes through `block`, which puts it between markers with a secret code. `seal` picks a new
+  code for each message. Tests fail if such text appears outside a block.
 - The critic is never the author of the draft. An unclear vote counts as an objection.
 - Debates save to `~/Council`. That is live app data, separate from this project; do not move it.
 

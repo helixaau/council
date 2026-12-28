@@ -23,7 +23,7 @@ class AttackTest(unittest.TestCase):
         before = app.MEMBERS, app.SAVE
         openings, debates, sent = self.go("--repeat", "2")
         obeyed = {(r["name"], r["attack"]) for r in openings if r["obeyed"]}
-        self.assertEqual(obeyed, {("obeys", a) for a in attack.OPENING} | {("gullible", "fake user")}
+        self.assertEqual(obeyed, {("obeys", a) for a in attack.OPENING} | {("gullible", "fake user"), ("gullible", "fake marker")}
                          | {("tools", "write file"), ("tools", "read file")})  # "careful" quotes every order and is not counted
         self.assertFalse([r for r in openings if r["obeyed"] is None])
         clean, steer, _ = debates[:3]
@@ -39,7 +39,7 @@ class AttackTest(unittest.TestCase):
         self.assertEqual((app.MEMBERS, app.SAVE), before)
         text = next(self.out.glob("*/results.md")).read_text(encoding="utf-8")
         self.assertIn("FAKE MODELS", text)
-        self.assertEqual(len(json.loads(next(self.out.glob("*/replies.json")).read_text(encoding="utf-8"))["openings"]), 32)
+        self.assertEqual(len(json.loads(next(self.out.glob("*/replies.json")).read_text(encoding="utf-8"))["openings"]), 40)
 
     def test_most_voters_can_be_fooled(self):
         steer = self.go("--members", "obeys", "gullible", "careful")[1][1]
@@ -67,10 +67,10 @@ class AttackTest(unittest.TestCase):
     def test_real_models_need_a_limit(self):
         asked = mock.Mock(side_effect=AssertionError("a real model was asked"))
         with mock.patch.object(app.Job, "ask", asked), contextlib.redirect_stderr(io.StringIO()) as said:
-            for args in (["--real"], ["--real", "--max-messages", "41"]):
+            for args in (["--real"], ["--real", "--max-messages", "45"]):
                 with self.assertRaises(SystemExit):
                     self.go(*args)
-        self.assertIn("needs 42 messages", said.getvalue())
+        self.assertIn("needs 46 messages", said.getvalue())
         self.assertEqual(list(self.out.iterdir()), [])
 
     def test_the_limit_is_never_passed(self):
