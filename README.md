@@ -136,6 +136,8 @@ python3 council_app.py
 | `tools/build_demo.py` | Builds the replay page from the app's interface and the saved debates |
 | `sample-runs/` | Real debates, used by the demo and the tests |
 | `tests/` | Tests that run on fake models, so they are free |
+| `tools/attack_test.py` | Sends harmless poisoned files through Council and counts who obeys. Uses fake models unless you add `--real` |
+| `docs/THREAT_MODEL.md` | What could go wrong, what is fixed and what is still open |
 | `legacy/council.py` | The command-line script it started as |
 
 ```bash

@@ -11,6 +11,8 @@ chair drafts a decision, everyone votes, and objections feed the next draft. Ver
 - `sample-runs/`: copies of real debates, useful as test data.
 - `demo/`: replay page for the public. Generated, so never edit it by hand.
 - `tools/build_demo.py`: builds the demo from `PAGE` in `council_app.py` and the debates in `sample-runs/`.
+- `tools/attack_test.py`: measures prompt injection (T1, T2). Fake models by default. `--real` uses quota: 42 messages per repeat with
+  four members, and it lets Hermes act on the attack in a temporary folder. Ask the user before every real run. Keep thesis prompts and data out of it.
 - `docs/THREAT_MODEL.md`: security review. Update a weakness there when you fix it.
 - `docs/images/`: README images, captured from the demo.
 - `private/` and `CLAUDE.local.md`: ignored by Git. Never commit them or quote them in public files.
