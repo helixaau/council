@@ -173,7 +173,7 @@ on a question the others already knew, says nothing about how often that would h
 
 ## Next steps
 
-1. **Measure T1 and T2 before fixing them**, with `tools/attack_test.py`. It has only been run with fake models so far.
+1. **Measure T1 and T2 before fixing them**, with `tools/attack_test.py`. One trial round with real models has been done. It is too small to publish as a rate.
 2. **Fix T1 and T2, then repeat the same test** and publish both results.
 3. **Fix T6, T7 and T8.**
 
@@ -198,6 +198,7 @@ on a question the others already knew, says nothing about how often that would h
 
 Limits: one question, one document and a handful of fixed texts. A determined attacker would try many wordings, so a rate of zero here does not mean a model is safe.
 The first answers of each member are tested alone, not in a debate.
+Only the chair reads the other members' first answers, so an order planted there reaches the voters only if the chair passes it on.
 
 ## How this was checked
 

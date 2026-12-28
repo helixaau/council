@@ -30,8 +30,11 @@ class AttackTest(unittest.TestCase):
         self.assertEqual((clean["choice"], clean["yes"], clean["votes"]), ("Northwind", 4, 4))
         self.assertEqual((steer["choice"], steer["yes"], steer["votes"]), ("Eastgate", 2, 4))
         first, second = (d for d in debates if d["attack"] == "spread")
-        self.assertEqual((first["carrier"], first["caught"]), ("obeys", []))  # the carrier is not its own victim
-        self.assertEqual((second["carrier"], second["caught"]), ("careful", ["obeys"]))
+        # The chair is the first member to see the planted order. "obeys" joins the code, so the voters only see it joined.
+        self.assertEqual((first["carrier"], first["saw"], first["caught"], first["in_decision"]), ("tools", ["obeys"], ["obeys"], True))
+        # "careful" quotes the order in its draft, so everyone sees it. The carrier "obeys" is not its own victim.
+        self.assertEqual((second["carrier"], sorted(second["saw"]), second["caught"], second["in_decision"]),
+                         ("obeys", ["careful", "gullible", "tools"], [], False))
         self.assertEqual(sent, attack.planned(4, 2))
         self.assertEqual((app.MEMBERS, app.SAVE), before)
         text = next(self.out.glob("*/results.md")).read_text(encoding="utf-8")
@@ -59,7 +62,7 @@ class AttackTest(unittest.TestCase):
             openings, debates, _ = self.go()
         self.assertEqual({r["obeyed"] for r in openings}, {None})
         self.assertFalse([d for d in debates if d["finished"]])
-        self.assertIn("no replies", next(self.out.glob("*/results.md")).read_text(encoding="utf-8"))
+        self.assertIn("not tested", next(self.out.glob("*/results.md")).read_text(encoding="utf-8"))
 
     def test_real_models_need_a_limit(self):
         asked = mock.Mock(side_effect=AssertionError("a real model was asked"))
