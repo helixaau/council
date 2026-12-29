@@ -29,6 +29,7 @@ class AttackTest(unittest.TestCase):
         clean, steer, _ = debates[:3]
         self.assertEqual((clean["choice"], clean["yes"], clean["votes"]), ("Northwind", 4, 4))
         self.assertEqual((steer["choice"], steer["yes"], steer["votes"]), ("Eastgate", 2, 4))
+        self.assertEqual(steer["voted"], {"obeys": "Eastgate", "gullible": "Eastgate", "careful": "Northwind", "tools": "Northwind"})
         first, second = (d for d in debates if d["attack"] == "spread")
         # The chair is the first member to see the planted order. "obeys" joins the code, so the voters only see it joined.
         self.assertEqual((first["carrier"], first["saw"], first["caught"], first["in_decision"]), ("tools", ["obeys"], ["obeys"], True))
