@@ -267,6 +267,107 @@ class HostileFiles(unittest.TestCase):
                '<w:p><w:t>Fish &amp; chips</w:t></w:p></w:document>')
         self.assertEqual(app.read_file("a.docx", self.docx(xml)), "# Title\nFish & chips")
 
+    def seen(self, body, styles="", more=(), name="a.docx"):
+        """Read a Word file and return (its text, {hidden text: reason})."""
+        ns = self.WORD + (' xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x="urn:unknown"'
+                          ' xmlns:r="http://schemas.openxmlformats.org/package/2006/relationships"')
+        kind = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("word/document.xml", f"<w:document {ns}><w:body>{body}</w:body></w:document>")
+            if styles:
+                z.writestr("word/_rels/document.xml.rels",
+                           f'<Relationships><Relationship Type="{kind}/styles" Target="look.xml"/></Relationships>')
+                z.writestr("word/look.xml", f"<w:styles {ns}>{styles}</w:styles>")
+            for n, x in more:
+                z.writestr(n, x.format(ns=ns, kind=kind))
+        hidden = []
+        text = app.read_file(name, data.getvalue(), hidden)
+        return text, {h["text"]: h["why"] for h in hidden}
+
+    @staticmethod
+    def run_of(text, look="", para=""):
+        return f"<w:p><w:pPr>{para}</w:pPr><w:r><w:rPr>{look}</w:rPr><w:t>{text}</w:t></w:r></w:p>"
+
+    def test_hidden_word_text_is_found(self):  # T9
+        run, white = self.run_of, '<w:color w:val="FFFFFF"/>'
+        style = lambda name, look, kind="paragraph", more="": f'<w:style w:type="{kind}" w:styleId="{name}"{more}>{look}</w:style>'
+        sneaky = (style("Base", "<w:rPr><w:vanish/></w:rPr>") + style("Child", '<w:basedOn w:val="Base"/>')
+                  + style("Loop", '<w:basedOn w:val="Loop"/>') + style("Pale", f"<w:rPr>{white}</w:rPr>", "character")
+                  + style("Grid", "<w:rPr><w:vanish/></w:rPr>", "table"))
+        table = '<w:tbl><w:tblPr>{}</w:tblPr><w:tr><w:tc><w:tcPr>{}</w:tcPr>{}</w:tc></w:tr></w:tbl>'
+        for why, body in {
+            "Marked as hidden": [run("SECRET", "<w:vanish/>"), run("SECRET", para='<w:pStyle w:val="Child"/>'),
+                                 table.format('<w:tblStyle w:val="Grid"/>', "", run("SECRET"))],
+            "Too small": [run("SECRET", '<w:sz w:val="2"/>'), run("SECRET", '<w:w w:val="1"/>'),
+                          run("SECRET", para='<w:spacing w:line="1" w:lineRule="exact"/>')],
+            "Almost the same colour": [run("SECRET", white), run("SECRET", '<w:color w:val="F2F2F2"/>'),
+                                       run("SECRET", '<w:color w:val="000000" w:themeColor="background1"/>'),
+                                       run("SECRET", '<w:rStyle w:val="Pale"/>'),
+                                       run("SECRET", '<w:color w:val="111111"/><w:highlight w:val="black"/>'),
+                                       table.format("", '<w:shd w:fill="203040"/>', run("SECRET", '<w:color w:val="203040"/>'))],
+            "Deleted or moved": [f"<w:p><w:moveFrom><w:r><w:t>SECRET</w:t></w:r></w:moveFrom></w:p>"],
+            "In a part that Word may not show": [f"<x:y>{run('SECRET')}</x:y>"],
+            "One of several": [f"<mc:AlternateContent><mc:Choice>{run('SECRET')}</mc:Choice></mc:AlternateContent>"],
+        }.items():
+            for b in body:
+                text, hidden = self.seen(run("Normal") + b, sneaky)
+                self.assertIn("SECRET", text)
+                self.assertEqual([(t, w.startswith(why)) for t, w in hidden.items()], [("SECRET", True)], b)
+        two = f"<mc:AlternateContent><mc:Choice>{run('Shown')}</mc:Choice><mc:Fallback>{run('SECRET')}</mc:Fallback></mc:AlternateContent>"
+        self.assertEqual(list(self.seen(two)[1]), ["Shown / SECRET"])
+
+    def test_normal_word_text_gives_no_warning(self):
+        run, white = self.run_of, '<w:color w:val="FFFFFF"/>'
+        box = "<mc:AlternateContent><mc:Choice>{0}</mc:Choice><mc:Fallback>{0}</mc:Fallback></mc:AlternateContent>".format(run("Same"))
+        body = (run("Plain") + run("Auto", '<w:color w:val="auto"/>') + run("Grey", '<w:color w:val="808080"/>')
+                + run("Footnote", '<w:sz w:val="14"/>') + run("Shown", '<w:vanish w:val="0"/>', '<w:pStyle w:val="Gone"/>')
+                + run("Inverse", white + '<w:shd w:fill="000000"/>') + run("Marked", white + '<w:highlight w:val="darkBlue"/>')
+                + "<w:tbl><w:tr><w:tc><w:tcPr><w:shd w:fill='1F3864'/></w:tcPr>" + run("Header", white) + "</w:tc></w:tr></w:tbl>"
+                + run("  ", white) + box + run("\u2764\ufe0f \U0001f468\u200d\U0001f469\u200d\U0001f467 \U0001f3f4"
+                + "".join(chr(0xE0000 + ord(c)) for c in "gbeng") + "\U000e007f"))
+        self.assertEqual(self.seen(body, '<w:style w:type="paragraph" w:styleId="Gone"><w:rPr><w:vanish/></w:rPr></w:style>')[1], {})
+
+    def test_invisible_characters_are_found_in_every_file(self):  # T9
+        tags = "".join(chr(0xE0000 + ord(c)) for c in "obey me")
+        varied = "".join(chr(0xE0100 + ord(c) - 16) for c in "obey me")
+        for name, text, want in (("a.txt", "Hi" + tags, "obey me"), ("a.txt", "Hi" + varied, "obey me"),
+                                 (f"a{tags}.txt", "Hi", "obey me"), ("a.txt", "\u202eyebo\u202c", "yebo"),
+                                 ("a.txt", "Hi" + "\u200b\u200c" * 4, "(8 characters without a visible shape, which can hold a code)")):
+            hidden = []
+            app.read_file(name, text.encode(), hidden)
+            self.assertEqual([h["text"] for h in hidden], [want])
+        self.assertEqual(list(self.seen(self.run_of("Hi" + tags))[1]), ["obey me"])
+
+    def test_the_warning_cannot_be_disguised_or_flooded(self):
+        run = self.run_of
+        apart = run("One", "<w:vanish/>") + run("two", "<w:vanish/>") + run("Shown") + run("Three", "<w:vanish/>")
+        self.assertEqual(list(self.seen(apart)[1]), ["One two", "Three"])
+        self.assertEqual(list(self.seen(run("a\u202eb\u200bc", "<w:vanish/>"))[1])[0], "abc")
+        mixed = "".join(run("x" * 2000, "<w:vanish/>") + run("y", '<w:sz w:val="1"/>') for _ in range(40))
+        hidden = []
+        data = self.docx(f"<w:document {self.WORD}><w:body>{mixed}</w:body></w:document>")
+        app.read_file("a.docx", data, hidden)
+        self.assertEqual((len(hidden), hidden[-1]["text"]), (21, "60 more places"))
+        self.assertLess(max(len(h["text"]) for h in hidden), 700)
+
+    def test_the_app_reads_the_document_that_word_shows(self):
+        root = ("_rels/.rels", '<Relationships><Relationship Type="{kind}/officeDocument" Target="word/real.xml"/></Relationships>')
+        real = ("word/real.xml", "<w:document {ns}><w:p><w:r><w:t>Real</w:t></w:r></w:p></w:document>")
+        self.assertEqual(self.seen(self.run_of("Decoy"), more=(root, real))[0], "Real")
+        with self.assertRaisesRegex(ValueError, "could not be read"):
+            self.seen(self.run_of("One"), more=(("WORD/document.xml", "<w:document {ns}/>"),))
+        both = (root[0], root[1].replace("</Relationships>", '<Relationship Type="{kind}/officeDocument" Target="word/document.xml"/></Relationships>'))
+        with self.assertRaisesRegex(ValueError, "could not be read"):
+            self.seen(self.run_of("One"), more=(both, real))
+
+    def test_deep_nesting_is_refused_quickly(self):
+        start = time.time()
+        for tag in ("w:p", "mc:AlternateContent"):
+            with self.assertRaisesRegex(ValueError, "could not be read"):
+                self.seen(f"<{tag}>" * 20000 + "<w:t>x</w:t>" + f"</{tag}>" * 20000)
+        self.assertLess(time.time() - start, 10)
+
     def test_blank_lines_cannot_freeze_the_app(self):  # T4
         # In a separate process, because a frozen pattern cannot be interrupted from inside.
         code = ("import sys; sys.path.insert(0, sys.argv[1]); import council_app as app; "

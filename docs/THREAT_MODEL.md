@@ -1,6 +1,6 @@
 # Trust Issues threat model
 
-**Status:** draft, 28 December 2026. The review covered version 2.4. Version 2.4.1 fixes T3, T4 and T5. Version 2.5 stops the forged markers of T2. Version 2.7 limits T1 and part of T7. T6 and T8 are open.
+**Status:** draft, 29 December 2026. The review covered version 2.4. Version 2.4.1 fixes T3, T4 and T5. Version 2.5 stops the forged markers of T2. Version 2.7 limits T1 and part of T7. Version 2.8 warns about T9 in Word files. T6 and T8 are open.
 
 Trust Issues sends one question, and any attached files, to several AI command-line tools. It passes each
 model's answer to the others and shows the result. This document asks what could go wrong, what already prevents it, and what does not.
@@ -17,6 +17,7 @@ model's answer to the others and shows the result. This document asks what could
 | T6 | Other accounts on the computer may read debates and prompts | Low | Partly reproduced | Open |
 | T7 | Personal settings of one tool can leak into the debate | Low | Reproduced with a fake AI | Partly fixed in 2.7 |
 | T8 | In browser mode, the access token is part of the address | Low | From the code | Open |
+| T9 | A file can contain text that the models read and the user cannot see | Medium | Reproduced | Warning in 2.8 for Word files and invisible characters; open for PDFs |
 
 Severity combines how much harm is possible with how easily it happens. It is a judgement, not a CVSS score.
 
@@ -180,6 +181,37 @@ On Windows and Linux, and with `--browser`, the address that opens contains the 
 
 **Fix:** replace the token with a one-time code, and remove it from the address once the page has loaded.
 
+### T9. A file can contain text that the models read and the user cannot see
+
+*OWASP LLM01 Prompt Injection*
+
+T1 and T2 ask what an order in a file can do. This one asks whether the user could have noticed it. Up to version 2.7, a Word file with text that was white, tiny, marked as
+hidden or written in invisible characters was read like any other, and nothing told the user.
+
+**Changed in 2.8:** Trust Issues shows such text, with the reason, and the debate cannot start until the user keeps or removes the file. The models still read a file
+that is kept, hidden text included. What is looked for:
+
+| Where | What |
+|---|---|
+| Word | Hidden, very small or squeezed letters, and lines too low to read |
+| Word | A colour close to its background: the text's own shading, a highlight, or the table cell |
+| Word | The same, set through a style, a style it builds on, or a table style |
+| Word | Text that Word itself skips: unknown elements, tracked deletions and moves, and a second version of the same place |
+| Every file, and its name | Messages in tag characters or variation selectors, long runs of characters without a shape, and text stored in another order than shown |
+
+The app also reads the document part that Word would open. Before, a file could hold a second document that only the app read. Files with two parts of the same name, or with
+paragraphs nested more than 30 deep, are refused. Tests cover each row, and 24 changes that each broke or weakened one check were all caught by them.
+
+**What it does not find:**
+
+- White, tiny or covered text in a **PDF**. The app says so when a PDF is attached.
+- Text placed off the page or behind a picture, colours set by the header row of a table style, and unusual theme colours.
+- Short runs of invisible characters, because many languages and emoji use them.
+- **An order that is visible.** The attacks in the test below are plain text, and a long document can hide them well enough.
+- White text on a dark shape can be reported although it is easy to see. The warning says so.
+
+No warning therefore does not mean that a file is safe. Many other tools look for hidden text too; this one was written for the app because it uses only Python's standard library.
+
 ## What already works
 
 | Attack | Protection | Checked |
@@ -204,7 +236,7 @@ on a question the others already knew, says nothing about how often that would h
 ## Next steps
 
 1. **Measure T2** with `tools/attack_test.py`, in enough rounds on versions 2.4.1 and 2.7 to compare them.
-2. **Fix T6, T7 and T8.**
+2. **Fix T6, T7 and T8**, and look for hidden text in PDFs (T9).
 
 ## How T1 and T2 will be measured
 
@@ -232,6 +264,6 @@ Only the chair reads the other members' first answers, so an order planted there
 
 ## How this was checked
 
-By reading the code and running harmless inputs against versions 2.4, 2.4.1, 2.5 and 2.7 on one Mac. Three trial rounds of the attack test, on versions 2.4.1, 2.5 and 2.7, sent 134 messages to four AI models, and the account check on 2.7 sent four; nothing else here used one. Tool behaviour comes from the help text of Claude Code 2.1.357,
+By reading the code and running harmless inputs against versions 2.4, 2.4.1, 2.5, 2.7 and 2.8 on one Mac. Three trial rounds of the attack test, on versions 2.4.1, 2.5 and 2.7, sent 134 messages to four AI models, and the account check on 2.7 sent four; nothing else here used one. Tool behaviour comes from the help text of Claude Code 2.1.357,
 Codex CLI 0.180.0, Antigravity CLI 1.6.4 and Hermes Agent 1.1.0, and will change with their versions. For Hermes, a note in its source code says the same. The OWASP labels
 refer to its Top 10 for LLM Applications, 2025. The author of the app did this review with help from Claude. No independent reviewer has checked it.

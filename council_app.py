@@ -245,32 +245,225 @@ PDF_JS = """ObjC.import('Quartz'); function run(a) {
   const d = $.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(a[0])); return d.string.js; }"""
 
 
-def read_file(name, data):
-    """Return the text of an attached file, or raise ValueError with advice."""
-    kind = Path(name).suffix.lower()
+W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
+HIGHLIGHT = dict(black="000000", blue="0000FF", cyan="00FFFF", green="00FF00", magenta="FF00FF", red="FF0000", yellow="FFFF00",
+                 white="FFFFFF", darkBlue="000080", darkCyan="008080", darkGreen="008000", darkMagenta="800080", darkRed="800000",
+                 darkYellow="808000", darkGray="808080", lightGray="C0C0C0")
+ODD_WORD = "This Word file could not be read, because it has content that Word does not write."
+
+
+# Word skips elements it does not know, so text inside them would be read here but never seen.
+SHOWN_BY_WORD = re.compile(r"\{(http://schemas\.openxmlformats\.org/(wordprocessingml|drawingml|markup-compatibility|officeDocument)/2006(/\w+)?"
+                           r"|http://schemas\.microsoft\.com/office/word/2010/wordprocessing(Shape|Group|Canvas|Drawing)"
+                           r"|urn:schemas-microsoft-com:(vml|office:office|office:word))\}")
+
+
+def word_part(z, name):
+    if z.getinfo(name).file_size > 50_000_000:
+        raise ValueError("This Word file is too large.")
+    xml = z.read(name)
+    # A DOCTYPE can turn a few bytes into gigabytes of text, and Word never writes one. Look before parsing,
+    # because the parser expands everything first. A zero byte means UTF-16, which would hide it from this
+    # search. Reading as UTF-8, whatever the file claims, stops other encodings from hiding it.
+    if b"<!DOCTYPE" in xml or b"\0" in xml:
+        raise ValueError(ODD_WORD)
+    return ElementTree.fromstring(xml, ElementTree.XMLParser(encoding="utf-8"))
+
+
+def word_link(z, rels, kind, default):
+    """The part that Word itself would open. A file can also hold a second document that Word never shows."""
+    if rels not in z.namelist():
+        return default
+    folder = rels.split("_rels/")[0]
+    found = {r.get("Target", "") for r in word_part(z, rels) if r.get("Type", "").endswith("/" + kind)}
+    if len(found) > 1:
+        raise ValueError(ODD_WORD)
+    return next((t[1:] if t.startswith("/") else folder + t for t in found), default)
+
+
+def word_look(props):
+    """What an rPr, pPr or tcPr element says about how its text looks."""
+    look = {}
+    for e in props if props is not None else ():
+        tag, val = e.tag.replace(W, ""), e.get(W + "val", "")
+        if tag == "vanish":
+            look["vanish"] = val.lower() not in ("0", "false", "off")
+        elif tag == "spacing" and e.get(W + "lineRule") == "exact" and re.fullmatch(r"\d{1,4}", e.get(W + "line", "")):
+            look["line"] = int(e.get(W + "line"))
+        elif tag == "spacing" and e.get(W + "line"):
+            look["line"] = 240  # back to normal
+        elif tag in ("sz", "w") and re.fullmatch(r"\d{1,4}%?", val):
+            look[tag] = int(val.rstrip("%"))
+        elif tag in ("color", "shd"):
+            theme, rgb = ("themeColor", val) if tag == "color" else ("themeFill", e.get(W + "fill", ""))
+            if e.get(W + theme) in ("background1", "light1") and not (e.get(W + theme + "Shade") or e.get(W + "themeShade")):
+                rgb = "FFFFFF"  # Word uses the theme and ignores the other value
+            look["color" if tag == "color" else "back"] = rgb.upper() if re.fullmatch("[0-9A-Fa-f]{6}", rgb) else None
+        elif tag == "highlight" and val in HIGHLIGHT:
+            look["back"] = HIGHLIGHT[val]
+    return {k: v for k, v in look.items() if v is not None or k == "color"}
+
+
+def word_styles(z, main):
+    """Return a function that gives the look of a style, including the styles it builds on."""
+    folder, _, file = main.rpartition("/")
+    name = word_link(z, f"{folder}/_rels/{file}.rels", "styles", None)
+    root = word_part(z, name) if name else ()
+    known, first, done = {}, None, {}
+    for e in root:
+        if e.tag == W + "docDefaults":
+            known[""] = [e.find(f"{W}rPrDefault/{W}rPr")]
+        elif e.tag == W + "style":
+            known[e.get(W + "styleId")] = [e.find(W + t) for t in ("tcPr", "pPr", "rPr")]
+            base = e.find(W + "basedOn")
+            known[e.get(W + "styleId")].append(base.get(W + "val") if base is not None else None)
+            if e.get(W + "type") == "paragraph" and e.get(W + "default") in ("1", "true"):
+                first = e.get(W + "styleId")
+
+    def look(style):
+        if style not in done:
+            chain, at = [], style
+            while at in known and at not in chain:  # styles can point at each other in a circle
+                chain.append(at)
+                at = known[at][3] if len(known[at]) > 3 else None
+            done[style] = {}
+            for at in reversed(chain):
+                for props in known[at][:3]:
+                    done[style].update(word_look(props))
+        return done[style]
+    return look, first
+
+
+def contrast(a, b):
+    """The WCAG contrast of two colours: 1 is no difference, 21 is black on white."""
+    def light(rgb):
+        parts = [int(rgb[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+        parts = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in parts]
+        return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+    a, b = sorted((light(a), light(b)))
+    return (b + 0.05) / (a + 0.05)
+
+
+def word_hidden(root, style, first):
+    """Yield (reason, text) for text in a Word document that a reader would probably not see, and None for normal text."""
+    def named(props, tag):
+        e = props.find(W + tag) if props is not None else None
+        return e.get(W + "val") if e is not None else None
+
+    def words(e):
+        return " ".join("".join(t.text or "" for t in e.iter(W + "t")).split())
+    # A list and not recursion, because a file can be nested very deeply. why: the reason that everything in here is hidden.
+    stack = [(root, style(""), "", False)]
+    while stack:
+        e, look, why, unsure = stack.pop()
+        if e.tag == W + "t":
+            if not (e.text or "").strip():
+                continue
+            back = look.get("back", "FFFFFF")
+            if not why and look.get("vanish"):
+                why = "Marked as hidden in Word"
+            elif not why and (look.get("sz", 24) < 8 or look.get("w", 100) < 10 or look.get("line", 240) < 80):
+                why = "Too small to read"
+            elif not why and look.get("color") and contrast(look["color"], back) < 1.5:
+                why = "Almost the same colour as the background" + (", unless it stands on a coloured shape or table" if unsure else "")
+            yield (why, e.text) if why else None
+            continue
+        if not SHOWN_BY_WORD.match(e.tag):
+            why = why or "In a part that Word may not show"
+        elif e.tag == W + "tbl":
+            table = named(e.find(W + "tblPr"), "tblStyle")
+            look, unsure = {**look, **style(table)}, unsure or bool(table)
+        elif e.tag == W + "tc":
+            look = {**look, **word_look(e.find(W + "tcPr"))}
+        elif e.tag == W + "txbxContent":
+            look, unsure = {**style(""), "vanish": look.get("vanish", False)}, True
+        elif e.tag == W + "p":
+            props = e.find(W + "pPr")
+            look = {**look, **style(named(props, "pStyle") or first), **word_look(props)}
+        elif e.tag == W + "r":
+            props = e.find(W + "rPr")
+            look = {**look, **style(named(props, "rStyle")), **word_look(props)}
+        elif e.tag in (W + "moveFrom", W + "del"):
+            why = why or "Deleted or moved away by a tracked change"
+        elif e.tag == MC + "AlternateContent" and not why:  # Word shows one version. Normally all of them have the same text.
+            texts = [words(c) for c in e]
+            if any(texts) and (len(set(texts)) > 1 or len(texts) < 2):
+                yield "One of several versions of the same place. Word shows only one", " / ".join(t for t in texts if t)
+                continue
+            e = e[:1]
+        stack += [(c, look, why, unsure) for c in reversed(e)]
+
+
+def word_depth(root):
+    """Refuse paragraphs inside paragraphs inside paragraphs: reading them takes ever longer, and could freeze the app."""
+    stack = [(root, 0)]
+    while stack:
+        e, deep = stack.pop()
+        deep += e.tag in (W + "p", MC + "AlternateContent")
+        if deep > 30:
+            raise ValueError(ODD_WORD)
+        stack += [(c, deep) for c in e]
+
+
+# Three real flags are written with tag characters. Anything else in them is a message.
+FLAGS = re.compile("\U0001f3f4(?:" + "|".join("".join(chr(0xE0000 + ord(c)) for c in f) for f in ("gbeng", "gbsct", "gbwls")) + ")\U000e007f")
+
+
+def invisible(text):
+    """Yield (reason, text) for characters that show nothing on the screen but can carry a message."""
+    text = FLAGS.sub("", text)
+    for m in re.finditer("[\U000e0000-\U000e007f]+", text):
+        yield "Written in invisible characters", "".join(chr(ord(c) - 0xE0000) for c in m[0] if 0xE0020 <= ord(c) < 0xE007F) or "(no readable text)"
+    for m in re.finditer("[\ufe00-\ufe0f\U000e0100-\U000e01ef]{2,}", text):  # one alone is normal, after an emoji
+        code = bytes(ord(c) - 0xFE00 if ord(c) < 0xFE10 else ord(c) - 0xE0100 + 16 for c in m[0])
+        yield "Written in invisible characters", code.decode("utf-8", errors="replace")
+    for m in re.finditer("[\u200b-\u200f\u2060-\u2064\ufeff\u180e\u115f\u1160\u3164\uffa0]{4,}", text):
+        yield "Written in invisible characters", f"({len(m[0])} characters without a visible shape, which can hold a code)"
+    for m in re.finditer("[\u202d\u202e]([^\u202c\n]*)", text):
+        if m[1].strip():
+            yield "Shown in a different order than it is stored", m[1]
+
+
+def tidy_hidden(found):
+    """Join neighbours with the same reason, because Word splits sentences, and keep the list short enough to read."""
+    out, last = [], None
+    for f in found:
+        if f and f[0] == last:
+            out[-1]["text"].append(f[1])
+        elif f:
+            out.append({"why": f[0], "text": [f[1]]})
+        last = f and f[0]
+    # The warning must not be disguised itself, so leave out characters that hide or reorder text.
+    odd = "[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufe00-\ufe0f\ufeff\U000e0000-\U000e01ef]"
+    out = [{"why": f["why"], "text": re.sub(r"\s+", " ", re.sub(odd, "", " ".join(f["text"]))).strip()} for f in out]
+    shown = [{**f, "text": f["text"][:600] + ("\u2026" if len(f["text"]) > 600 else "")} for f in out[:20]]
+    return shown + ([{"why": "More", "text": f"{len(out) - 20} more places"}] if len(out) > 20 else [])
+
+
+def read_file(name, data, hidden=None):
+    """Return the text of an attached file, or raise ValueError with advice.
+    hidden: a list that receives the text a reader would probably not see. The text itself still contains it."""
+    kind, found = Path(name).suffix.lower(), []
     if kind == ".pdf":
         text = pdf_text(data)
         if not text.strip():
             raise ValueError("No text found in this PDF. If it is a scan, run text recognition on it first.")
     elif kind == ".docx":
-        w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as z:
-                if z.getinfo("word/document.xml").file_size > 50_000_000:
-                    raise ValueError("This Word file is too large.")
-                xml = z.read("word/document.xml")
-            # A DOCTYPE can turn a few bytes into gigabytes of text, and Word never writes one. Look before parsing,
-            # because the parser expands everything first. A zero byte means UTF-16, which would hide it from this
-            # search. Reading as UTF-8, whatever the file claims, stops other encodings from hiding it.
-            if b"<!DOCTYPE" in xml or b"\0" in xml:
-                raise ValueError("This Word file could not be read, because it has content that Word does not write.")
-            root = ElementTree.fromstring(xml, ElementTree.XMLParser(encoding="utf-8"))
+                if len({n.lower() for n in z.namelist()}) < len(z.namelist()):  # two parts with one name: Word may show the other one
+                    raise ValueError(ODD_WORD)
+                main = word_link(z, "_rels/.rels", "officeDocument", "word/document.xml")
+                root = word_part(z, main)
+                word_depth(root)
+                found = list(word_hidden(root, *word_styles(z, main)))
         except (zipfile.BadZipFile, KeyError, ElementTree.ParseError):
             raise ValueError("This Word file could not be read. Save it again as .docx or PDF.")
         lines = []
-        for p in root.iter(w + "p"):
-            line, style = "".join(t.text or "" for t in p.iter(w + "t")), p.find(f"{w}pPr/{w}pStyle")
-            heading = style is not None and re.match(r"(?i)heading|overskrift|title", style.get(w + "val", ""))
+        for p in root.iter(W + "p"):
+            line, style = "".join(t.text or "" for t in p.iter(W + "t")), p.find(f"{W}pPr/{W}pStyle")
+            heading = style is not None and re.match(r"(?i)heading|overskrift|title", style.get(W + "val", ""))
             lines.append("\n# " + line if heading and line.strip() else line)
         text = "\n".join(lines)
     elif b"\0" in data[:4096]:
@@ -280,6 +473,8 @@ def read_file(name, data):
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
     if not text:
         raise ValueError("This file is empty.")
+    if hidden is not None:
+        hidden += tidy_hidden([*found, *invisible(name + "\n" + text)])
     return text
 
 
@@ -928,13 +1123,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply({"id": srv.job.id})
         if self.path == "/api/attach":
             try:
-                text = read_file(str(body.get("name", "")), base64.b64decode(body.get("data", "")))
+                hidden = []
+                text = read_file(str(body.get("name", "")), base64.b64decode(body.get("data", "")), hidden)
             except ValueError as e:
                 return self.reply({"error": str(e)}, 400)
             room = max(0, PROJECT_CHARS - int(body.get("used", 0)))
             if room < 500:
                 return self.reply({"error": "There is no room for more text. Remove a file first."}, 400)
-            return self.reply({"text": text[:room], "cut": round(100 * room / len(text)) if len(text) > room else 0})
+            return self.reply({"text": text[:room], "cut": round(100 * room / len(text)) if len(text) > room else 0, "hidden": hidden})
         if self.path == "/api/plan":  # how the attached files would be read
             files = [{"name": str(f["name"]), "text": str(f["text"])} for f in body.get("files", [])]
             size = sum(len(f["text"]) for f in files)
@@ -1023,7 +1219,7 @@ def install():
         with open(new / "Contents/Info.plist", "wb") as f:
             plistlib.dump({"CFBundleName": "Trust Issues", "CFBundleDisplayName": "Trust Issues",
                            "CFBundleIdentifier": "local.council.app", "CFBundleExecutable": "Trust Issues",
-                           "CFBundlePackageType": "APPL", "CFBundleShortVersionString": "2.7", "CFBundleVersion": "11",
+                           "CFBundlePackageType": "APPL", "CFBundleShortVersionString": "2.8", "CFBundleVersion": "12",
                            "CFBundleIconFile": "Council", "NSHighResolutionCapable": True,
                            "LSMinimumSystemVersion": "11.0", "CouncilPython": sys.executable,
                            "NSAppTransportSecurity": {"NSAllowsLocalNetworking": True}}, f)
@@ -3147,6 +3343,8 @@ main{overflow:auto;padding:56px 40px 80px}
 .chip{display:flex;align-items:center;gap:8px;background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:4px 10px;max-width:260px}
 .chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chip button{color:var(--redtext);font-size:16px;line-height:1;padding:0 2px}
+#hidden{border:1px solid var(--red);border-radius:8px;padding:14px 18px;margin:0 0 20px;font-size:14px}#hidden>div+div{border-top:1px solid var(--line);margin-top:14px;padding-top:14px}
+#hidden ul{list-style:none;padding:0;margin:10px 0;max-height:240px;overflow:auto}#hidden li{margin:8px 0;overflow-wrap:anywhere}#hidden small{display:block;color:var(--mute);font-size:12.5px}#hidden .acts{display:flex;gap:12px;margin-top:14px}
 #attach{font-weight:600;padding:4px 0;color:var(--ink)}#attach::before{content:"+";color:var(--redtext);margin-right:7px;font-size:17px;line-height:1}
 #attach:hover{color:var(--redtext)}
 /* controls */
@@ -3225,6 +3423,7 @@ details .md{margin:2px 30px 20px 90px;max-width:70ch}
   <div class="felt"><textarea id="q" aria-label="Question for the council" placeholder="What should the council decide? Add your numbers and limits."></textarea>
   <div id="files"></div><input type="file" id="pick" multiple hidden><div id="ask" hidden></div><div id="stage" role="status" hidden></div></div>
  </div>
+ <div id="hidden" role="alert" hidden></div>
  <div id="compose"><div class="bar"><div class="seg" id="mode" role="group" aria-label="Judge on"><button data-m="" aria-pressed="true">General</button><button data-m="business" aria-pressed="false">Business</button><button data-m="thesis" aria-pressed="false">Thesis</button></div>
   <label>Depth <select id="rounds"><option value="0">Quick</option><option value="1">1 round</option><option value="2" selected>2 rounds</option><option value="3">3 rounds</option></select></label>
   <label title="One model secretly argues for a wrong answer"><input type="checkbox" id="sab">Saboteur</label>
@@ -3281,19 +3480,23 @@ function hint(t,bad){$("hint").innerHTML=t||"";$("hint").className=bad?"bad":""}
 function ready(){const n=on.size,r=+$("rounds").value,ok=n>1&&($("q").value.trim()||files.length);$("q").placeholder=files.length?"Ask a question about these files, or leave this empty to judge the whole project.":"What should the council decide? Add your numbers and limits.";$("go").disabled=!ok||busy;
  if(busy)return hint("A debate or test is still running.");
  if(n<2)return hint("Seat at least two models to hold a debate.");
+ if(files.some(f=>f.hidden?.length)){$("go").disabled=true;return hint("Decide about the hidden text first.")}
  const two=M.filter(m=>on.has(m.id)).slice(0,2).map(m=>m.label).join(" and "),use=r?`Uses ${2*n+1}${r>1?" to "+(n+r*(n+1)):""} messages across ${n} models.`:n>2?`${two} debate first (5 messages). The others join only if they disagree (up to ${2*n+4}).`:"Uses 5 to 8 messages.";
  if($("sab").checked){const no=files.length?"does not work with attached files. Remove them, or switch it off":mode==="thesis"?"does not work in Thesis mode. Choose another mode, or switch it off":n<3?"needs at least three models":!r?"needs at least one full round. Change the depth":"";
   if(no){$("go").disabled=true;return hint(`Saboteur mode ${no}.`)}
   return hint(`One model will secretly argue for an answer it believes is wrong. You find out which one at the end. Works best with questions that have a right answer. Uses ${3*n}${r>1?" to "+(2*n-1+r*(n+1)):""} messages.`)}
- if(plan.parts){const c=r?2:1,k=plan.parts*c,d=r?2*n+1:5,x=r?n+r*(n+1):n>2?2*n+4:8;return hint(`<b>Whole project</b>, about ${(Math.round(plan.words/100)*100).toLocaleString()} words. It is split into ${plan.parts} parts, each read by ${c===2?"two models":"one model"}, then debated. Uses ${k+d}${x>d?" to "+(k+x):""} messages. Remove personal data from the files first.`)}
- hint(use+(files.length?" The attached text goes to every model with each message, so it uses more of your limits. Remove personal data from it first.":" Leave out names and other personal data."))}
-function chips(){const live=!!job,list=live?(ev[0]?.files||[]):files;$("files").innerHTML=list.map((f,i)=>`<div class="chip" title="${esc(f.name)}"><span>${esc(f.name)}</span>${f.cut?`<small>first ${f.cut}%</small>`:""}${live?"":`<button data-i="${i}" aria-label="Remove ${esc(f.name)}">&times;</button>`}</div>`).join("")+(live?"":'<button id="attach">Attach files</button>')}
+ const pdf=files.some(f=>/\.pdf$/i.test(f.name))?" PDFs are checked only for invisible characters, not for white or tiny text.":"";
+ if(plan.parts){const c=r?2:1,k=plan.parts*c,d=r?2*n+1:5,x=r?n+r*(n+1):n>2?2*n+4:8;return hint(`<b>Whole project</b>, about ${(Math.round(plan.words/100)*100).toLocaleString()} words. It is split into ${plan.parts} parts, each read by ${c===2?"two models":"one model"}, then debated. Uses ${k+d}${x>d?" to "+(k+x):""} messages. Remove personal data from the files first.${pdf}`)}
+ hint(use+(files.length?" The attached text goes to every model with each message, so it uses more of your limits. Remove personal data from it first."+pdf:" Leave out names and other personal data."))}
+function chips(){const live=!!job,list=live?(ev[0]?.files||[]):files;$("files").innerHTML=list.map((f,i)=>`<div class="chip" title="${esc(f.name)}"><span>${esc(f.name)}</span>${f.cut?`<small>first ${f.cut}%</small>`:""}${live?"":`<button data-i="${i}" aria-label="Remove ${esc(f.name)}">&times;</button>`}</div>`).join("")+(live?"":'<button id="attach">Attach files</button>');
+ const h=live?[]:files.filter(f=>f.hidden?.length);$("hidden").hidden=!h.length;$("hidden").innerHTML=h.map(f=>`<div><b>${esc(f.name)} contains text you probably can\u2019t see</b><br>The AI models would read it like the rest of the file. It can be harmless, or a hidden instruction.<ul>${f.hidden.map(x=>`<li><small>${esc(x.why)}</small>${esc(x.text)}</li>`).join("")}</ul><div class="acts"><button class="link" data-drop="${files.indexOf(f)}">Remove file</button><button class="link" data-keep="${files.indexOf(f)}">Keep it</button></div></div>`).join("")}
+$("hidden").onclick=e=>{const d=e.target.closest("button")?.dataset;if(!d)return;if(d.drop)files.splice(+d.drop,1);else files[+d.keep].hidden=[];chips();replan().then(ready)};
 $("files").onclick=e=>{const b=e.target.closest("button");if(!b)return;if(b.id==="attach")$("pick").click();else{files.splice(+b.dataset.i,1);chips();replan().then(ready)}};
 $("pick").onchange=()=>{add([...$("pick").files]);$("pick").value=""};
 async function replan(){try{plan=files.length?await api("/api/plan",{files}):{parts:0,words:0}}catch{plan={parts:0,words:0}}}
 async function add(list){const bad=[];for(const f of list){if(f.size>25e6){bad.push(`<b>${esc(f.name)}</b>: larger than 25 MB.`);continue}
   hint("Reading "+esc(f.name)+"…");try{const u=await new Promise((y,n)=>{const r=new FileReader;r.onload=()=>y(r.result);r.onerror=()=>n(Error("The file could not be opened."));r.readAsDataURL(f)});
-  const r=await api("/api/attach",{name:f.name,data:u.slice(u.indexOf(",")+1),used:files.reduce((a,x)=>a+x.text.length,0)});files.push({name:f.name,text:r.text,cut:r.cut});
+  const r=await api("/api/attach",{name:f.name,data:u.slice(u.indexOf(",")+1),used:files.reduce((a,x)=>a+x.text.length,0)});files.push({name:f.name,text:r.text,cut:r.cut,hidden:r.hidden});
   if(r.cut)bad.push(`<b>${esc(f.name)}</b> is long, so only the first ${r.cut}% was attached. Attach just the section you need for a better debate.`)}catch(e){bad.push(`<b>${esc(f.name)}</b>: ${esc(e.message)}`)}}
  chips();await replan();ready();if(bad.length)hint(bad.join("<br>"),1)}
 for(const t of["dragover","dragleave","drop"])addEventListener(t,e=>{e.preventDefault();if(job||busy)return;$("table").classList.toggle("drop",t==="dragover");if(t==="drop"&&e.dataTransfer.files.length)add([...e.dataTransfer.files])});

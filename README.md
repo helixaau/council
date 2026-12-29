@@ -41,6 +41,8 @@ A few rules keep it honest:
 - **The chair rotates.** A different model writes each new draft.
 - **No polite nodding.** Models must state the strongest argument against a draft before voting on it.
 - **Quotes are checked.** If you attach files, Trust Issues flags quotes that do not appear in them.
+- **Hidden text is shown.** If a Word file contains text you probably can't see, such as white or tiny letters, you see it and decide before the debate starts.
+  Invisible characters are found in every file. White or tiny text in a PDF is not.
 
 You can attach PDF, Word and text files, pick 1 to 3 rounds or a quick two-model debate, and add a new
 fact to continue a finished one.

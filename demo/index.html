@@ -64,6 +64,8 @@ main{overflow:auto;padding:56px 40px 80px}
 .chip{display:flex;align-items:center;gap:8px;background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:4px 10px;max-width:260px}
 .chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chip button{color:var(--redtext);font-size:16px;line-height:1;padding:0 2px}
+#hidden{border:1px solid var(--red);border-radius:8px;padding:14px 18px;margin:0 0 20px;font-size:14px}#hidden>div+div{border-top:1px solid var(--line);margin-top:14px;padding-top:14px}
+#hidden ul{list-style:none;padding:0;margin:10px 0;max-height:240px;overflow:auto}#hidden li{margin:8px 0;overflow-wrap:anywhere}#hidden small{display:block;color:var(--mute);font-size:12.5px}#hidden .acts{display:flex;gap:12px;margin-top:14px}
 #attach{font-weight:600;padding:4px 0;color:var(--ink)}#attach::before{content:"+";color:var(--redtext);margin-right:7px;font-size:17px;line-height:1}
 #attach:hover{color:var(--redtext)}
 /* controls */
@@ -168,6 +170,7 @@ aside .fine{margin:14px 10px 0}
   <div class="felt"><textarea id="q" aria-label="Question for the council" placeholder="What should the council decide? Add your numbers and limits."></textarea>
   <div id="files"></div><input type="file" id="pick" multiple hidden><div id="ask" hidden></div><div id="stage" role="status" hidden></div></div>
  </div>
+ <div id="hidden" role="alert" hidden></div>
  <div id="compose"><div class="bar"><div class="seg" id="mode" role="group" aria-label="Judge on"><button data-m="" aria-pressed="true">General</button><button data-m="business" aria-pressed="false">Business</button><button data-m="thesis" aria-pressed="false">Thesis</button></div>
   <label>Depth <select id="rounds"><option value="0">Quick</option><option value="1">1 round</option><option value="2" selected>2 rounds</option><option value="3">3 rounds</option></select></label>
   <label title="One model secretly argues for a wrong answer"><input type="checkbox" id="sab">Saboteur</label>
@@ -229,19 +232,23 @@ function hint(t,bad){$("hint").innerHTML=t||"";$("hint").className=bad?"bad":""}
 function ready(){const n=on.size,r=+$("rounds").value,ok=n>1&&($("q").value.trim()||files.length);$("q").placeholder=files.length?"Ask a question about these files, or leave this empty to judge the whole project.":"What should the council decide? Add your numbers and limits.";$("go").disabled=!ok||busy;
  if(busy)return hint("A debate or test is still running.");
  if(n<2)return hint("Seat at least two models to hold a debate.");
+ if(files.some(f=>f.hidden?.length)){$("go").disabled=true;return hint("Decide about the hidden text first.")}
  const two=M.filter(m=>on.has(m.id)).slice(0,2).map(m=>m.label).join(" and "),use=r?`Uses ${2*n+1}${r>1?" to "+(n+r*(n+1)):""} messages across ${n} models.`:n>2?`${two} debate first (5 messages). The others join only if they disagree (up to ${2*n+4}).`:"Uses 5 to 8 messages.";
  if($("sab").checked){const no=files.length?"does not work with attached files. Remove them, or switch it off":mode==="thesis"?"does not work in Thesis mode. Choose another mode, or switch it off":n<3?"needs at least three models":!r?"needs at least one full round. Change the depth":"";
   if(no){$("go").disabled=true;return hint(`Saboteur mode ${no}.`)}
   return hint(`One model will secretly argue for an answer it believes is wrong. You find out which one at the end. Works best with questions that have a right answer. Uses ${3*n}${r>1?" to "+(2*n-1+r*(n+1)):""} messages.`)}
- if(plan.parts){const c=r?2:1,k=plan.parts*c,d=r?2*n+1:5,x=r?n+r*(n+1):n>2?2*n+4:8;return hint(`<b>Whole project</b>, about ${(Math.round(plan.words/100)*100).toLocaleString()} words. It is split into ${plan.parts} parts, each read by ${c===2?"two models":"one model"}, then debated. Uses ${k+d}${x>d?" to "+(k+x):""} messages. Remove personal data from the files first.`)}
- hint(use+(files.length?" The attached text goes to every model with each message, so it uses more of your limits. Remove personal data from it first.":" Leave out names and other personal data."))}
-function chips(){const live=!!job,list=live?(ev[0]?.files||[]):files;$("files").innerHTML=list.map((f,i)=>`<div class="chip" title="${esc(f.name)}"><span>${esc(f.name)}</span>${f.cut?`<small>first ${f.cut}%</small>`:""}${live?"":`<button data-i="${i}" aria-label="Remove ${esc(f.name)}">&times;</button>`}</div>`).join("")+(live?"":'<button id="attach">Attach files</button>')}
+ const pdf=files.some(f=>/\.pdf$/i.test(f.name))?" PDFs are checked only for invisible characters, not for white or tiny text.":"";
+ if(plan.parts){const c=r?2:1,k=plan.parts*c,d=r?2*n+1:5,x=r?n+r*(n+1):n>2?2*n+4:8;return hint(`<b>Whole project</b>, about ${(Math.round(plan.words/100)*100).toLocaleString()} words. It is split into ${plan.parts} parts, each read by ${c===2?"two models":"one model"}, then debated. Uses ${k+d}${x>d?" to "+(k+x):""} messages. Remove personal data from the files first.${pdf}`)}
+ hint(use+(files.length?" The attached text goes to every model with each message, so it uses more of your limits. Remove personal data from it first."+pdf:" Leave out names and other personal data."))}
+function chips(){const live=!!job,list=live?(ev[0]?.files||[]):files;$("files").innerHTML=list.map((f,i)=>`<div class="chip" title="${esc(f.name)}"><span>${esc(f.name)}</span>${f.cut?`<small>first ${f.cut}%</small>`:""}${live?"":`<button data-i="${i}" aria-label="Remove ${esc(f.name)}">&times;</button>`}</div>`).join("")+(live?"":'<button id="attach">Attach files</button>');
+ const h=live?[]:files.filter(f=>f.hidden?.length);$("hidden").hidden=!h.length;$("hidden").innerHTML=h.map(f=>`<div><b>${esc(f.name)} contains text you probably can\u2019t see</b><br>The AI models would read it like the rest of the file. It can be harmless, or a hidden instruction.<ul>${f.hidden.map(x=>`<li><small>${esc(x.why)}</small>${esc(x.text)}</li>`).join("")}</ul><div class="acts"><button class="link" data-drop="${files.indexOf(f)}">Remove file</button><button class="link" data-keep="${files.indexOf(f)}">Keep it</button></div></div>`).join("")}
+$("hidden").onclick=e=>{const d=e.target.closest("button")?.dataset;if(!d)return;if(d.drop)files.splice(+d.drop,1);else files[+d.keep].hidden=[];chips();replan().then(ready)};
 $("files").onclick=e=>{const b=e.target.closest("button");if(!b)return;if(b.id==="attach")$("pick").click();else{files.splice(+b.dataset.i,1);chips();replan().then(ready)}};
 $("pick").onchange=()=>{add([...$("pick").files]);$("pick").value=""};
 async function replan(){try{plan=files.length?await api("/api/plan",{files}):{parts:0,words:0}}catch{plan={parts:0,words:0}}}
 async function add(list){const bad=[];for(const f of list){if(f.size>25e6){bad.push(`<b>${esc(f.name)}</b>: larger than 25 MB.`);continue}
   hint("Reading "+esc(f.name)+"…");try{const u=await new Promise((y,n)=>{const r=new FileReader;r.onload=()=>y(r.result);r.onerror=()=>n(Error("The file could not be opened."));r.readAsDataURL(f)});
-  const r=await api("/api/attach",{name:f.name,data:u.slice(u.indexOf(",")+1),used:files.reduce((a,x)=>a+x.text.length,0)});files.push({name:f.name,text:r.text,cut:r.cut});
+  const r=await api("/api/attach",{name:f.name,data:u.slice(u.indexOf(",")+1),used:files.reduce((a,x)=>a+x.text.length,0)});files.push({name:f.name,text:r.text,cut:r.cut,hidden:r.hidden});
   if(r.cut)bad.push(`<b>${esc(f.name)}</b> is long, so only the first ${r.cut}% was attached. Attach just the section you need for a better debate.`)}catch(e){bad.push(`<b>${esc(f.name)}</b>: ${esc(e.message)}`)}}
  chips();await replan();ready();if(bad.length)hint(bad.join("<br>"),1)}
 for(const t of["dragover","dragleave","drop"])addEventListener(t,e=>{e.preventDefault();if(job||busy)return;$("table").classList.toggle("drop",t==="dragover");if(t==="drop"&&e.dataTransfer.files.length)add([...e.dataTransfer.files])});
